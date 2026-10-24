@@ -20,12 +20,15 @@ const router = createRouter({
       path: '/usuarios',
       name: 'user-management',
       component: UserManagementView,
-      beforeEnter: async () => {
+      beforeEnter: async (to) => {
         try {
           const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
-          return response.ok ? true : { name: 'login' }
+          if (response.status === 401) {
+            return { name: 'login', query: { redirect: to.fullPath } }
+          }
+          return true
         } catch {
-          return { name: 'login' }
+          return true
         }
       },
     },

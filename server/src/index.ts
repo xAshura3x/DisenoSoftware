@@ -10,6 +10,17 @@ type UserRow = {
   id: string
   username: string
   password_hash: string
+  status: 'active' | 'inactive'
+  role: 'member' | 'admin'
+}
+
+type ManagedUserRow = {
+  id: string
+  username: string
+  status: 'active' | 'inactive'
+  team_id: string | null
+  team_name: string | null
+  tasks: Array<{ id: string; title: string; createdAt: string }>
 }
 
 function requireEnvironmentVariable(name: string, message: string): string {
@@ -72,6 +83,80 @@ function setSessionCookie(res: express.Response, user: Pick<UserRow, 'id' | 'use
 
 function isPostgresUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505'
+}
+
+function clearSessionCookie(res: express.Response) {
+  res.clearCookie(sessionCookieName, {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'lax',
+    path: '/',
+  })
+}
+
+async function requireActiveSession(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+) {
+  const token = req.cookies[sessionCookieName]
+
+  if (typeof token !== 'string') {
+    res.status(401).json({ error: 'Inicia sesión para continuar.' })
+    return
+  }
+
+  let payload: jwt.JwtPayload
+  try {
+    const verified = jwt.verify(token, sessionSecret)
+    if (typeof verified === 'string' || !verified.sub || typeof verified.username !== 'string') {
+      clearSessionCookie(res)
+      res.status(401).json({ error: 'La sesión no es válida.' })
+      return
+    }
+    payload = verified
+  } catch {
+    clearSessionCookie(res)
+    res.status(401).json({ error: 'La sesión no es válida.' })
+    return
+  }
+
+  try {
+    const result = await pool.query<{
+      status: 'active' | 'inactive'
+      role: 'member' | 'admin'
+    }>(
+      'select status, role from app_private.app_users where id = $1',
+      [payload.sub],
+    )
+
+    const user = result.rows[0]
+    if (user?.status !== 'active') {
+      clearSessionCookie(res)
+      res.status(401).json({ error: 'La cuenta no está activa. Inicia sesión con otra cuenta.' })
+      return
+    }
+
+    res.locals.authUser = { id: payload.sub, username: payload.username, role: user.role }
+    next()
+  } catch (error) {
+    console.error('Session validation failed:', error)
+    res.status(500).json({ error: 'No se pudo validar la sesión.' })
+  }
+}
+
+function requireAdminSession(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+) {
+  void requireActiveSession(req, res, () => {
+    if (res.locals.authUser.role !== 'admin') {
+      res.status(403).json({ error: 'Solo un administrador puede gestionar usuarios.' })
+      return
+    }
+    next()
+  })
 }
 
 app.get('/api/health', async (_req, res) => {
@@ -147,7 +232,7 @@ app.post('/api/auth/login', authRateLimit, async (req, res) => {
   try {
     const result = usernamePattern.test(username)
       ? await pool.query<UserRow>(
-          `select id, username, password_hash
+          `select id, username, password_hash, status, role
            from app_private.app_users
            where lower(username) = lower($1)
            limit 1`,
@@ -165,6 +250,11 @@ app.post('/api/auth/login', authRateLimit, async (req, res) => {
       return
     }
 
+    if (user.status !== 'active') {
+      res.status(403).json({ error: 'Esta cuenta está desactivada. Contacta con un administrador.' })
+      return
+    }
+
     setSessionCookie(res, user)
     res.json({ user: { id: user.id, username: user.username } })
   } catch (error) {
@@ -173,36 +263,158 @@ app.post('/api/auth/login', authRateLimit, async (req, res) => {
   }
 })
 
-app.get('/api/auth/me', (req, res) => {
-  const token = req.cookies[sessionCookieName]
+app.get('/api/auth/me', requireActiveSession, (_req, res) => {
+  res.json({ user: res.locals.authUser })
+})
 
-  if (typeof token !== 'string') {
-    res.status(401).json({ error: 'No hay una sesión iniciada.' })
+app.post('/api/auth/logout', (_req, res) => {
+  clearSessionCookie(res)
+  res.status(204).end()
+})
+
+app.get('/api/users', requireAdminSession, async (_req, res) => {
+  try {
+    const result = await pool.query<ManagedUserRow>(`
+      select
+        users.id,
+        users.username,
+        users.status,
+        teams.id as team_id,
+        teams.name as team_name,
+        coalesce(
+          json_agg(
+            json_build_object('id', tasks.id, 'title', tasks.title, 'createdAt', tasks.created_at)
+            order by tasks.created_at desc
+          ) filter (where tasks.id is not null),
+          '[]'::json
+        ) as tasks
+      from app_private.app_users as users
+      left join app_private.teams as teams on teams.id = users.team_id
+      left join app_private.user_tasks as tasks on tasks.user_id = users.id
+      group by users.id, teams.id, teams.name
+      order by lower(users.username)
+    `)
+
+    res.json({ users: result.rows })
+  } catch (error) {
+    console.error('User list failed:', error)
+    res.status(500).json({ error: 'No se pudo cargar la lista de usuarios.' })
+  }
+})
+
+app.get('/api/teams', requireAdminSession, async (_req, res) => {
+  try {
+    const result = await pool.query<{ id: string; name: string }>(
+      'select id, name from app_private.teams order by lower(name)',
+    )
+    res.json({ teams: result.rows })
+  } catch (error) {
+    console.error('Team list failed:', error)
+    res.status(500).json({ error: 'No se pudo cargar la lista de equipos.' })
+  }
+})
+
+app.post('/api/teams', requireAdminSession, async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+  if (name.length < 2 || name.length > 60) {
+    res.status(400).json({ error: 'El nombre del equipo debe tener entre 2 y 60 caracteres.' })
     return
   }
 
   try {
-    const payload = jwt.verify(token, sessionSecret)
-
-    if (typeof payload === 'string' || !payload.sub || typeof payload.username !== 'string') {
-      res.status(401).json({ error: 'La sesión no es válida.' })
+    const result = await pool.query<{ id: string; name: string }>(
+      'insert into app_private.teams (name) values ($1) returning id, name',
+      [name],
+    )
+    res.status(201).json({ team: result.rows[0] })
+  } catch (error) {
+    if (isPostgresUniqueViolation(error)) {
+      res.status(409).json({ error: 'Ya existe un equipo con ese nombre.' })
       return
     }
-
-    res.json({ user: { id: payload.sub, username: payload.username } })
-  } catch {
-    res.status(401).json({ error: 'La sesión no es válida.' })
+    console.error('Team creation failed:', error)
+    res.status(500).json({ error: 'No se pudo crear el equipo.' })
   }
 })
 
-app.post('/api/auth/logout', (_req, res) => {
-  res.clearCookie(sessionCookieName, {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: 'lax',
-    path: '/',
-  })
-  res.status(204).end()
+app.patch('/api/users/:userId/status', requireAdminSession, async (req, res) => {
+  const { userId } = req.params
+  const status = req.body?.status
+
+  if (status !== 'active' && status !== 'inactive') {
+    res.status(400).json({ error: 'El estado debe ser activo o inactivo.' })
+    return
+  }
+
+  try {
+    const result = await pool.query<{ id: string; status: 'active' | 'inactive' }>(
+      'update app_private.app_users set status = $1 where id = $2 returning id, status',
+      [status, userId],
+    )
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'No se encontró ese usuario.' })
+      return
+    }
+    res.json({ user: result.rows[0] })
+  } catch (error) {
+    console.error('User status update failed:', error)
+    res.status(500).json({ error: 'No se pudo modificar el estado del usuario.' })
+  }
+})
+
+app.patch('/api/users/:userId/team', requireAdminSession, async (req, res) => {
+  const { userId } = req.params
+  const teamId = req.body?.teamId
+
+  if (teamId !== null && (typeof teamId !== 'string' || !/^[0-9a-f-]{36}$/i.test(teamId))) {
+    res.status(400).json({ error: 'Selecciona un equipo válido o deja el usuario sin equipo.' })
+    return
+  }
+
+  try {
+    const result = await pool.query<{ id: string; team_id: string | null }>(
+      'update app_private.app_users set team_id = $1 where id = $2 returning id, team_id',
+      [teamId, userId],
+    )
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'No se encontró ese usuario.' })
+      return
+    }
+    res.json({ user: result.rows[0] })
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23503') {
+      res.status(404).json({ error: 'No se encontró ese usuario o equipo.' })
+      return
+    }
+    console.error('Team assignment failed:', error)
+    res.status(500).json({ error: 'No se pudo asignar el equipo.' })
+  }
+})
+
+app.post('/api/users/:userId/tasks', requireAdminSession, async (req, res) => {
+  const { userId } = req.params
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+  if (!title || title.length > 200) {
+    res.status(400).json({ error: 'La tarea debe tener entre 1 y 200 caracteres.' })
+    return
+  }
+
+  try {
+    const result = await pool.query<{ id: string; title: string; createdAt: string }>(
+      `insert into app_private.user_tasks (user_id, title)
+       values ($1, $2)
+       returning id, title, created_at as "createdAt"`,
+      [userId, title],
+    )
+    res.status(201).json({ task: result.rows[0] })
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23503') {
+      res.status(404).json({ error: 'No se encontró ese usuario.' })
+      return
+    }
+    console.error('Task assignment failed:', error)
+    res.status(500).json({ error: 'No se pudo asignar la tarea.' })
+  }
 })
 
 app.listen(port, () => {

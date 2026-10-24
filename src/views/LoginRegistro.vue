@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 type AuthResponse = {
   error?: string
 }
 
 const router = useRouter()
+const route = useRoute()
 const isRegistering = ref(false)
 const username = ref('')
 const password = ref('')
@@ -51,7 +52,12 @@ async function submitCredentials() {
       return
     }
 
-    await router.push({ name: 'user-management' })
+    const redirect = route.query.redirect
+    const destination =
+      typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+        ? redirect
+        : { name: 'user-management' }
+    await router.push(destination)
   } catch {
     errorMessage.value = 'No se pudo conectar con el servidor. Inténtalo nuevamente.'
   } finally {
