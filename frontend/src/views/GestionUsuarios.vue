@@ -201,7 +201,7 @@ onMounted(() => {
                 <td>{{ usuario.correo }}</td>
                 <td>
                   <span :class="['role-badge', { admin: usuario.esAdministrador }]">
-                    {{ usuario.esAdministrador ? 'Administrador' : 'Integrante' }}
+                    {{ usuario.esAdministrador ? 'Administrador' : 'Usuario' }}
                   </span>
                 </td>
               </tr>
