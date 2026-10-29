@@ -62,13 +62,13 @@ const handleRegister = async () => {
     <main class="auth-center">
       <div class="auth-card">
         <div class="auth-brand">
-        <svg class="logo-icon" viewBox="0 0 40 24" fill="none">
-          <rect x="2" y="7" width="4" height="10" rx="2" fill="#0D9488" />
-          <rect x="9" y="3" width="4" height="18" rx="2" fill="#0D9488" />
-          <rect x="16" y="8" width="4" height="8" rx="2" fill="#0D9488" />
-          <rect x="23" y="1" width="4" height="22" rx="2" fill="#0D9488" />
-          <rect x="30" y="6" width="4" height="12" rx="2" fill="#0D9488" />
-        </svg>
+          <svg class="logo-icon" viewBox="0 0 66 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0" y="13" width="10" height="22" rx="5" fill="#1E463E" />
+            <rect x="14" y="2" width="10" height="44" rx="5" fill="#089184" />
+            <rect x="28" y="11" width="10" height="26" rx="5" fill="#1E463E" />
+            <rect x="42" y="2" width="10" height="44" rx="5" fill="#3BF0EC" />
+            <rect x="56" y="13" width="10" height="22" rx="5" fill="#089184" />
+          </svg>
         <span class="logo-text">VIBEDOCS</span>
         </div>
         <p class="auth-purpose">Organización y gestión de documentos</p>
