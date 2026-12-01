@@ -7,6 +7,7 @@ import usuarioRutas from './rutas/usuario.rutas';
 import proyectoRutas from './rutas/proyecto.rutas';
 import sesionRutas from './rutas/sesion.rutas';
 import dashboardRutas from './rutas/dashboard.rutas';
+import elementoRutas from './rutas/elemento.rutas';
 
 export const app = express();
 
@@ -23,6 +24,7 @@ app.use(cookieParser());
 // Rutas Internas
 app.use('/api/usuarios', usuarioRutas);
 app.use('/api/proyectos', proyectoRutas);
+app.use('/api/proyectos', elementoRutas);
 app.use('/api/sesion', sesionRutas);
 app.use('/api/dashboard', dashboardRutas);
 

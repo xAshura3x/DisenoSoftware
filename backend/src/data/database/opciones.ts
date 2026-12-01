@@ -5,6 +5,9 @@ import { ParticipacionProyecto } from '../entidades/ParticipacionProyecto';
 import { Proyecto } from '../entidades/Proyecto';
 import { Rol } from '../entidades/Rol';
 import { Usuario } from '../entidades/Usuario';
+import { Modulo } from '../entidades/Modulo';
+import { Requisito } from '../entidades/Requisito';
+import { CasoPrueba } from '../entidades/CasoPrueba';
 
 export function opcionesDataSource(url: string | undefined): DataSourceOptions {
   if (!url) {
@@ -15,7 +18,7 @@ export function opcionesDataSource(url: string | undefined): DataSourceOptions {
     url,
     ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false },
     uuidExtension: 'pgcrypto', 
-    entities: [Usuario, Rol, Proyecto, ParticipacionProyecto],
+    entities: [Usuario, Rol, Proyecto, ParticipacionProyecto, Modulo, Requisito, CasoPrueba],
     migrations: [path.join(__dirname, 'migraciones', '*.{ts,js}')],
     synchronize: false, 
   };

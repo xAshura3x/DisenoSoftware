@@ -3,6 +3,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import LoginView from '@/views/Login.vue'
 import UserManagementView from '@/views/GestionUsuarios.vue'
 import DashboardView from '@/views/DashboardView.vue'
+import ElementosProyectoView from '@/views/ElementosProyectoView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -27,6 +28,15 @@ const router = createRouter({
       path: '/dashboard',
       name: 'dashboard',
       component: DashboardView,
+    },
+    {
+      path: '/proyectos',
+      redirect: { name: 'dashboard' },
+    },
+    {
+      path: '/proyectos/:id/elementos',
+      name: 'elementos-proyecto',
+      component: ElementosProyectoView,
     },
     {
       path: '/registro',

@@ -141,7 +141,14 @@ const getEstadoClass = (estado?: string) => {
                   <path stroke-linecap="round" stroke-linejoin="round" d="M10 13h4m0 0l-1.5-1.5M14 13l-1.5 1.5" />
                 </svg>
               </div>
-              <span class="project-title">{{ prj.nombre }}</span>
+              <RouterLink
+                :to="`/proyectos/${prj.id}/elementos`"
+                class="project-title project-link"
+                title="Ver elementos del proyecto"
+                @click.stop
+              >
+                {{ prj.nombre }}
+              </RouterLink>
             </td>
 
             <td class="col-muted">{{ prj.faseActual || 'Sin definir' }}</td>
@@ -371,6 +378,15 @@ const getEstadoClass = (estado?: string) => {
 .project-title {
   font-weight: 700;
   color: #1e293b;
+}
+
+.project-link {
+  text-decoration: none;
+}
+
+.project-link:hover {
+  color: #0d9488;
+  text-decoration: underline;
 }
 
 .col-muted {
