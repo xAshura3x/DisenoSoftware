@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
+import PanelAlertas from '@/components/dashboard/PanelAlertas.vue'
 import { useRoute } from 'vue-router'
 import TablaProyectos from '@/components/dashboard/TablaProyectos.vue'
 import TarjetaResumen from '@/components/dashboard/TarjetaResumen.vue'
@@ -10,6 +11,7 @@ import {
   registrarIntegranteApi,
   crearProyectoApi,
   eliminarProyectoApi,
+  type AlarmaItem,
   type ProyectoItem
 } from '@/services/dashboard'
 
@@ -26,6 +28,7 @@ const resumen = ref<{ totalProyectos: number | null; totalUsuarios: number | nul
 })
 
 const proyectos = ref<ProyectoItem[]>([])
+const alarmas = ref<AlarmaItem[]>([])
 
 const proyectoSeleccionadoId = ref<number | string>('')
 
@@ -38,7 +41,7 @@ const integrantesActuales = computed(() => proyectoSeleccionado.value?.integrant
 const formIntegrante = reactive({
   proyectoId: '' as number | string,
   nombreCompleto: '',
-  rol: 'Desarrollador',
+  rol: 'Implementador',
   permiso: 'Solo lectura'
 })
 
@@ -55,6 +58,7 @@ const cargarDatos = async () => {
   try {
     const data = await fetchDashboard()
     esAdministrador.value = data.usuario.esAdministrador
+    alarmas.value = data.alarmas ?? []
     if (data.resumen) {
       resumen.value = {
         totalProyectos: data.resumen.totalProyectos ?? data.resumen.proyectosActivos ?? data.proyectos.length,
@@ -108,7 +112,7 @@ const handleRegistrarIntegrante = async () => {
 
 const limpiarFormIntegrante = () => {
   formIntegrante.nombreCompleto = ''
-  formIntegrante.rol = 'Desarrollador'
+  formIntegrante.rol = 'Implementador'
   formIntegrante.permiso = 'Solo lectura'
 }
 
@@ -271,8 +275,9 @@ const getRolBadgeClass = (rol: string) => {
           :valor="resumen.totalUsuarios"
           detalle="En plataforma"
         />
+        <TarjetaResumen titulo="Alertas Activas" :valor="alarmas.length" detalle="Inconsistencias" />
       </div>
-
+      <PanelAlertas :alarmas="alarmas" />
       <TablaProyectos
         :proyectos="proyectos"
         :es-administrador="esAdministrador"
@@ -373,10 +378,10 @@ const getRolBadgeClass = (rol: string) => {
             <div class="field-group">
               <label>Rol Predeterminado</label>
               <select v-model="formIntegrante.rol">
-                <option value="Desarrollador">Desarrollador</option>
+                <option value="Implementador">Implementador</option>
                 <option value="Analista">Analista</option>
                 <option value="Tester">Tester</option>
-                <option value="Líder de Proyecto">Líder de Proyecto</option>
+                <option value="Jefe de proyecto">Jefe de proyecto</option>
                 <option value="Diseñador">Diseñador</option>
               </select>
             </div>

@@ -8,15 +8,43 @@ import { AccesoProyectos } from '../../data/repositorios/AccesoProyectos';
 import { AccesoRoles } from '../../data/repositorios/AccesoRoles';
 import { ErrorNegocio } from '../../utilidades/ErrorNegocio';
 import { esUuid, textoNoVacio } from '../../utilidades/validaciones';
+import type { Alarma } from '../alarmas/Alarma';
+import { GestorAlarmas } from '../alarmas/GestorAlarmas';
+import type { EventoProyecto, ObservadorProyecto } from '../alarmas/ObservadorProyecto';
 import { GestorUsuarios } from '../usuarios/GestorUsuarios';
 
 export class FachadaProyecto {
+  private readonly observadores: ObservadorProyecto[] = [];
+
   constructor(
     private readonly gestorUsuarios = new GestorUsuarios(),
     private readonly accesoProyectos = new AccesoProyectos(),
     private readonly accesoParticipaciones = new AccesoParticipaciones(),
     private readonly accesoRoles = new AccesoRoles(),
-  ) {}
+    private readonly gestorAlarmas = GestorAlarmas.getInstancia(),
+  ) {
+    this.suscribir(this.gestorAlarmas);
+  }
+
+  suscribir(o: ObservadorProyecto): void {
+    if (!this.observadores.includes(o)) this.observadores.push(o);
+  }
+
+  desuscribir(o: ObservadorProyecto): void {
+    const i = this.observadores.indexOf(o);
+    if (i >= 0) this.observadores.splice(i, 1);
+  }
+
+  private async notificar(evento: EventoProyecto): Promise<void> {
+    for (const o of this.observadores) {
+      try {
+        await o.actualizar(evento);
+      } catch (error) {
+        // una alarma fallida no debe romper la operación principal
+        console.error('Error al notificar al observador:', error);
+      }
+    }
+  }
 
   async crearProyecto(dto: ProyectoDTO): Promise<Proyecto> {
     if (!textoNoVacio(dto?.nombre)) {
@@ -25,12 +53,15 @@ export class FachadaProyecto {
     const proyecto = new Proyecto();
     proyecto.nombre = dto.nombre.trim();
     proyecto.descripcion = textoNoVacio(dto.descripcion) ? dto.descripcion.trim() : null;
-    return this.accesoProyectos.guardar(proyecto);
+    const guardado = await this.accesoProyectos.guardar(proyecto);
+    await this.notificar({ tipo: 'CREADO', idProyecto: guardado.id });
+    return guardado;
   }
 
   async eliminarProyecto(idProyecto: string): Promise<void> {
     const proyecto = await this.obtenerProyecto(idProyecto);
     await this.accesoProyectos.eliminar(proyecto);
+    await this.notificar({ tipo: 'ELIMINADO', idProyecto });
   }
 
   async listarProyectos(sesion: SesionUsuario): Promise<Proyecto[]> {
@@ -66,7 +97,9 @@ export class FachadaProyecto {
     participacion.usuario = usuario;
     participacion.roles = roles;
     participacion.permiso = permiso;
-    return this.accesoParticipaciones.guardar(participacion);
+    const guardada = await this.accesoParticipaciones.guardar(participacion);
+    await this.notificar({ tipo: 'CAMBIADO', idProyecto: proyecto.id });
+    return guardada;
   }
 
   async listarIntegrantes(
@@ -114,7 +147,12 @@ export class FachadaProyecto {
     const totalUsuarios = sesion.esAdministrador
       ? await this.gestorUsuarios.contarUsuarios()
       : null;
-    return { totalProyectos: proyectos.length, totalUsuarios, proyectos };
+    // Se recalcula con los proyectos recién cargados: así el resultado es correcto
+    // aunque haya varias instancias del servidor (el estado en memoria es por instancia).
+    const alarmas: Alarma[] = proyectos.flatMap((p) =>
+      this.gestorAlarmas.evaluarInconsistencias(p),
+    );
+    return { totalProyectos: proyectos.length, totalUsuarios, proyectos, alarmas };
   }
 
   obtenerUsuario(id: string) {

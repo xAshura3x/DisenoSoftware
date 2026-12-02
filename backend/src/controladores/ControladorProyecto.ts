@@ -66,9 +66,10 @@ export class ControladorProyecto {
       resumen: {
         proyectosActivos: resumen.proyectos.length,
         totalUsuarios: resumen.totalUsuarios,
-        alertasInconsistencias: null,
+        alertasInconsistencias: resumen.alarmas.length,
         tareasAsignadas: null,
       },
+      alarmas: resumen.alarmas,
       proyectos: resumen.proyectos.map((proyecto) => {
         const dto = aProyectoResumenDTO(proyecto);
         return {
