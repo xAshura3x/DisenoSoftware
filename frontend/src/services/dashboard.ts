@@ -19,6 +19,25 @@ export interface ProyectoItem {
   integrantes?: IntegranteItem[]
 }
 
+export interface UsuarioAsignable {
+  id: string
+  nombre: string
+  correo: string
+  esAdministrador: boolean
+}
+
+export interface RolProyectoItem {
+  id: string
+  nombre: string
+  descripcion: string | null
+}
+
+export interface ProyectoCreado {
+  id: string
+  nombre: string
+  descripcion: string | null
+}
+
 export interface IntegranteItem {
   id: string | number
   nombre: string
@@ -70,11 +89,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 export function crearProyectoApi(datos: {
   nombre: string
   descripcion?: string
-}): Promise<ProyectoItem> {
-  return request<ProyectoItem>('/api/proyectos', {
+}): Promise<ProyectoCreado> {
+  return request<ProyectoCreado>('/api/proyectos', {
     method: 'POST',
     body: JSON.stringify(datos),
   })
+}
+
+export function listarUsuariosProyectoApi(): Promise<UsuarioAsignable[]> {
+  return request<UsuarioAsignable[]>('/api/usuarios')
+}
+
+export function listarRolesProyectoApi(): Promise<RolProyectoItem[]> {
+  return request<RolProyectoItem[]>('/api/proyectos/roles')
 }
 
 export function eliminarProyectoApi(id: string | number): Promise<void> {
@@ -88,7 +115,7 @@ export function registrarIntegranteApi(datos: {
   idUsuario?: string
   idsRoles?: string[]
   rol?: string
-  permiso?: string
+  permiso?: 'LECTURA' | 'EDITOR' | 'COMENTARIO'
   nombreCompleto?: string
 }): Promise<unknown> {
   return (async () => {
@@ -115,9 +142,9 @@ export function registrarIntegranteApi(datos: {
       throw new Error('El usuario o el rol seleccionado no existe en el sistema.')
     }
 
-    const permiso = datos.permiso === 'Editor'
+    const permiso = datos.permiso === 'EDITOR'
       ? 'EDITOR'
-      : datos.permiso === 'Comentador'
+      : datos.permiso === 'COMENTARIO'
         ? 'COMENTARIO'
         : 'LECTURA'
 

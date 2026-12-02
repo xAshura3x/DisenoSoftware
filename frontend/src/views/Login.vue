@@ -1,22 +1,14 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 
 const router = useRouter()
-const route = useRoute()
 const authStore = useAuthStore()
-const isLoginMode = ref(route.path !== '/registro')
 const errorMessage = ref('')
 const isLoading = ref(false)
 
 const loginForm = reactive({
-  email: '',
-  password: ''
-})
-
-const registerForm = reactive({
-  name: '',
   email: '',
   password: ''
 })
@@ -51,10 +43,6 @@ const handleLogin = async () => {
   }
 }
 
-const handleRegister = async () => {
-  errorMessage.value = ''
-  errorMessage.value = 'El registro será habilitado por un administrador.'
-}
 </script>
 
 <template>
@@ -67,33 +55,16 @@ const handleRegister = async () => {
             <rect x="14" y="2" width="10" height="44" rx="5" fill="#089184" />
             <rect x="28" y="11" width="10" height="26" rx="5" fill="#1E463E" />
             <rect x="42" y="2" width="10" height="44" rx="5" fill="#3BF0EC" />
-            <rect x="56" y="13" width="10" height="22" rx="5" fill="#089184" />
+            <rect x="56cd" y="13" width="10" height="22" rx="5" fill="#089184" />
           </svg>
         <span class="logo-text">VIBEDOCS</span>
         </div>
         <p class="auth-purpose">Organización y gestión de documentos</p>
 
-        <div class="auth-tabs">
-          <button 
-            type="button" 
-            :class="['tab-btn', { active: isLoginMode }]" 
-            @click="isLoginMode = true; errorMessage = ''"
-          >
-            Iniciar Sesión
-          </button>
-          <button 
-            type="button" 
-            :class="['tab-btn', { active: !isLoginMode }]" 
-            @click="isLoginMode = false; errorMessage = ''"
-          >
-            Registrarse
-          </button>
-        </div>
-
         <div class="auth-header-copy">
-          <h1 class="card-title">{{ isLoginMode ? 'Bienvenido a VibeDocs' : 'Crear una nueva cuenta' }}</h1>
+          <h1 class="card-title">Bienvenido a VibeDocs</h1>
           <p class="card-subtitle">
-            {{ isLoginMode ? 'Ingrese sus credenciales para acceder a sus proyectos.' : 'Complete el formulario para registrarse.' }}
+            Ingrese sus credenciales para acceder a sus proyectos.
           </p>
         </div>
 
@@ -104,7 +75,7 @@ const handleRegister = async () => {
           <span>{{ errorMessage }}</span>
         </div>
 
-        <form v-if="isLoginMode" class="form-content" @submit.prevent="handleLogin">
+        <form class="form-content" @submit.prevent="handleLogin">
           <div class="form-group">
             <label class="form-label">Correo Electrónico</label>
             <input 
@@ -132,46 +103,6 @@ const handleRegister = async () => {
           <button type="submit" class="submit-btn" :disabled="isLoading">
             <span v-if="!isLoading">Ingresar al Sistema</span>
             <span v-else>Cargando...</span>
-          </button>
-        </form>
-
-        <form v-else class="form-content" @submit.prevent="handleRegister">
-          <div class="form-group">
-            <label class="form-label">Nombre Completo</label>
-            <input 
-              v-model="registerForm.name"
-              type="text" 
-              class="form-input" 
-              placeholder="Ej. Juan Pérez" 
-              required
-            />
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Correo Institucional</label>
-            <input 
-              v-model="registerForm.email"
-              type="email" 
-              class="form-input" 
-              placeholder="jperez@alumnos.utalca.cl" 
-              required
-            />
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Contraseña</label>
-            <input 
-              v-model="registerForm.password"
-              type="password" 
-              class="form-input" 
-              placeholder="Mínimo 6 caracteres" 
-              required
-            />
-          </div>
-
-          <button type="submit" class="submit-btn" :disabled="isLoading">
-            <span v-if="!isLoading">Crear Cuenta</span>
-            <span v-else>Registrando...</span>
           </button>
         </form>
       </div>
@@ -232,33 +163,6 @@ const handleRegister = async () => {
   border-radius: 12px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.04), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
   padding: 32px;
-}
-
-.auth-tabs {
-  display: flex;
-  background-color: #f1f5f9;
-  border-radius: 8px;
-  padding: 4px;
-  margin-bottom: 24px;
-}
-
-.tab-btn {
-  flex: 1;
-  padding: 8px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  border: none;
-  background: transparent;
-  color: #64748b;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.tab-btn.active {
-  background-color: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 .auth-header-copy {

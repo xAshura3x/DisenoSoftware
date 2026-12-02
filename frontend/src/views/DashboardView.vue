@@ -10,7 +10,12 @@ import {
   registrarIntegranteApi,
   crearProyectoApi,
   eliminarProyectoApi,
-  type ProyectoItem
+  listarRolesProyectoApi,
+  listarUsuariosProyectoApi,
+  type ProyectoCreado,
+  type ProyectoItem,
+  type RolProyectoItem,
+  type UsuarioAsignable
 } from '@/services/dashboard'
 
 const route = useRoute()
@@ -26,6 +31,11 @@ const resumen = ref<{ totalProyectos: number | null; totalUsuarios: number | nul
 })
 
 const proyectos = ref<ProyectoItem[]>([])
+const usuariosProyecto = ref<UsuarioAsignable[]>([])
+const rolesProyecto = ref<RolProyectoItem[]>([])
+const cargandoOpcionesProyecto = ref(false)
+const guardandoProyecto = ref(false)
+const proyectoPendiente = ref<ProyectoCreado | null>(null)
 
 const proyectoSeleccionadoId = ref<number | string>('')
 
@@ -38,14 +48,19 @@ const integrantesActuales = computed(() => proyectoSeleccionado.value?.integrant
 const formIntegrante = reactive({
   proyectoId: '' as number | string,
   nombreCompleto: '',
-  rol: 'Desarrollador',
-  permiso: 'Solo lectura'
+  rol: 'Implementador',
+  permiso: 'LECTURA' as 'LECTURA' | 'EDITOR' | 'COMENTARIO'
 })
 
 const mostrarModalProyecto = ref(false)
+const proyectoAEliminar = ref<ProyectoItem | null>(null)
+const confirmandoEliminacion = ref(false)
 const formProyecto = reactive({
   nombre: '',
-  faseActual: 'Análisis de Requisitos'
+  descripcion: '',
+  idUsuario: '',
+  idRol: '',
+  permiso: 'LECTURA' as 'LECTURA' | 'COMENTARIO' | 'EDITOR'
 })
 
 const cargarDatos = async () => {
@@ -84,22 +99,24 @@ const cargarDatos = async () => {
 onMounted(() => {
   cargarDatos()
 })
+const mensajeErrorIntegrante = ref('')
+const mensajeExitoIntegrante = ref('')
 
 const handleRegistrarIntegrante = async () => {
-  mensajeError.value = ''
-  mensajeExito.value = ''
+  mensajeErrorIntegrante.value = ''
+  mensajeExitoIntegrante.value = ''
   if (!formIntegrante.nombreCompleto.trim()) {
-    mensajeError.value = 'Debes indicar el nombre del usuario que deseas registrar.'
+    mensajeErrorIntegrante.value = 'Debes indicar el nombre del usuario que deseas registrar.'
     return
   }
 
   try {
     await registrarIntegranteApi({ ...formIntegrante })
-    mensajeExito.value = 'El integrante fue registrado correctamente.'
+    mensajeExitoIntegrante.value = 'El integrante fue registrado correctamente.'
     await cargarDatos()
     limpiarFormIntegrante()
   } catch (error) {
-    mensajeError.value =
+    mensajeErrorIntegrante.value =
       error instanceof Error
         ? error.message
         : 'No se pudo registrar el integrante. Verifica que el usuario y el rol existan.'
@@ -108,32 +125,103 @@ const handleRegistrarIntegrante = async () => {
 
 const limpiarFormIntegrante = () => {
   formIntegrante.nombreCompleto = ''
-  formIntegrante.rol = 'Desarrollador'
-  formIntegrante.permiso = 'Solo lectura'
+  formIntegrante.rol = 'Implementador'
+  formIntegrante.permiso = 'LECTURA'
+}
+
+const abrirModalProyecto = async () => {
+  mostrarModalProyecto.value = true
+  mensajeError.value = ''
+  if (usuariosProyecto.value.length > 0 && rolesProyecto.value.length > 0) {
+    if (!formProyecto.idRol) {
+      formProyecto.idRol =
+        rolesProyecto.value.find((rol) => rol.nombre === 'Jefe de proyecto')?.id ??
+        rolesProyecto.value[0]?.id ??
+        ''
+    }
+    return
+  }
+
+  cargandoOpcionesProyecto.value = true
+  try {
+    const [usuarios, roles] = await Promise.all([
+      listarUsuariosProyectoApi(),
+      listarRolesProyectoApi()
+    ])
+    usuariosProyecto.value = usuarios.filter((usuario) => !usuario.esAdministrador)
+    rolesProyecto.value = roles
+    if (!formProyecto.idRol) {
+      formProyecto.idRol =
+        roles.find((rol) => rol.nombre === 'Jefe de proyecto')?.id ?? roles[0]?.id ?? ''
+    }
+  } catch (error) {
+    mensajeError.value =
+      error instanceof Error
+        ? error.message
+        : 'No se pudieron cargar los integrantes y roles disponibles.'
+  } finally {
+    cargandoOpcionesProyecto.value = false
+  }
+}
+
+const limpiarFormProyecto = () => {
+  formProyecto.nombre = ''
+  formProyecto.descripcion = ''
+  formProyecto.idUsuario = ''
+  formProyecto.idRol = ''
+  formProyecto.permiso = 'LECTURA'
+}
+
+const cerrarModalProyecto = () => {
+  if (guardandoProyecto.value) return
+  mostrarModalProyecto.value = false
+  if (!proyectoPendiente.value) limpiarFormProyecto()
 }
 
 const handleCrearProyecto = async () => {
   mensajeError.value = ''
   mensajeExito.value = ''
-  if (!formProyecto.nombre.trim()) {
+  if (!proyectoPendiente.value && !formProyecto.nombre.trim()) {
     mensajeError.value = 'Debes indicar el nombre del proyecto.'
     return
   }
+  if (!formProyecto.idUsuario || !formProyecto.idRol) {
+    mensajeError.value = 'Selecciona un integrante y un rol para el proyecto.'
+    return
+  }
 
+  guardandoProyecto.value = true
   try {
-    await crearProyectoApi({
-      nombre: formProyecto.nombre.trim(),
-      descripcion: formProyecto.faseActual.trim(),
+    if (!proyectoPendiente.value) {
+      proyectoPendiente.value = await crearProyectoApi({
+        nombre: formProyecto.nombre.trim(),
+        ...(formProyecto.descripcion.trim()
+          ? { descripcion: formProyecto.descripcion.trim() }
+          : {})
+      })
+    }
+    await registrarIntegranteApi({
+      proyectoId: proyectoPendiente.value.id,
+      idUsuario: formProyecto.idUsuario,
+      idsRoles: [formProyecto.idRol],
+      permiso: formProyecto.permiso
     })
-    mensajeExito.value = 'El proyecto fue creado correctamente.'
+    proyectoPendiente.value = null
+    mensajeExito.value = 'El proyecto fue creado y el integrante fue asignado correctamente.'
+    guardandoProyecto.value = false
     mostrarModalProyecto.value = false
+    limpiarFormProyecto()
     await cargarDatos()
-    formProyecto.nombre = ''
   } catch (error) {
-    mensajeError.value =
+    const detalle =
       error instanceof Error
         ? error.message
-        : 'No se pudo crear el proyecto. Intenta nuevamente.'
+        : 'Intenta nuevamente.'
+    mensajeError.value = proyectoPendiente.value
+      ? `El proyecto ya fue creado, pero no se pudo asignar al integrante: ${detalle} Puedes cambiar el integrante o el rol y reintentar sin crear otro proyecto.`
+      : `No se pudo crear el proyecto: ${detalle}`
+  } finally {
+    guardandoProyecto.value = false
   }
 }
 
@@ -149,6 +237,27 @@ const handleEliminarProyecto = async (id: number | string) => {
       error instanceof Error
         ? error.message
         : 'No se pudo eliminar el proyecto. Intenta nuevamente.'
+  }
+}
+
+const abrirConfirmacionEliminar = (id: number | string) => {
+  proyectoAEliminar.value = proyectos.value.find((proyecto) => String(proyecto.id) === String(id)) ?? null
+}
+
+const cerrarConfirmacionEliminar = () => {
+  if (confirmandoEliminacion.value) return
+  proyectoAEliminar.value = null
+}
+
+const confirmarEliminarProyecto = async () => {
+  if (!proyectoAEliminar.value || confirmandoEliminacion.value) return
+
+  confirmandoEliminacion.value = true
+  try {
+    await handleEliminarProyecto(proyectoAEliminar.value.id)
+    proyectoAEliminar.value = null
+  } finally {
+    confirmandoEliminacion.value = false
   }
 }
 
@@ -171,86 +280,6 @@ const getRolBadgeClass = (rol: string) => {
 
   <div v-else-if="rolCargado" class="workspace-wrapper">
     <AppSidebar :es-administrador="esAdministrador" />
-    <!--
-    <aside class="vibedocs-sidebar">
-      <div class="sidebar-group-title">MÓDULOS</div>
-
-      <nav class="sidebar-menu">
-        <RouterLink
-          to="/dashboard"
-          class="menu-link"
-          :class="{ active: route.path === '/dashboard' }"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <rect x="3" y="3" width="7" height="7" rx="1.5" />
-            <rect x="14" y="3" width="7" height="7" rx="1.5" />
-            <rect x="14" y="14" width="7" height="7" rx="1.5" />
-            <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          </svg>
-          <span>Dashboard</span>
-        </RouterLink>
-
-        <RouterLink
-          to="/proyectos"
-          class="menu-link"
-          :class="{ active: route.path.startsWith('/proyectos') || route.path === '/' }"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7h-4V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2z" />
-          </svg>
-          <span>Proyectos</span>
-        </RouterLink>
-
-        <RouterLink
-          v-if="esAdministrador"
-          to="/usuarios"
-          class="menu-link"
-          :class="{ active: route.path.startsWith('/usuarios') }"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-          <span>Usuarios</span>
-        </RouterLink>
-
-        <RouterLink
-          to="/documentos"
-          class="menu-link"
-          :class="{ active: route.path.startsWith('/documentos') }"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-          </svg>
-          <span>Documentos</span>
-        </RouterLink>
-
-        <RouterLink
-          to="/reportes"
-          class="menu-link"
-          :class="{ active: route.path.startsWith('/reportes') }"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6m4 6V9m4 10V5" />
-          </svg>
-          <span>Reportes</span>
-        </RouterLink>
-
-        <RouterLink
-          to="/configuracion"
-          class="menu-link"
-          :class="{ active: route.path.startsWith('/configuracion') }"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-          <span>Configuración</span>
-        </RouterLink>
-      </nav>
-
-    </aside>
-    -->
-
     <main class="workspace-main">
       <div v-if="mensajeError" class="dashboard-message error-message" role="alert">
         {{ mensajeError }}
@@ -276,8 +305,8 @@ const getRolBadgeClass = (rol: string) => {
       <TablaProyectos
         :proyectos="proyectos"
         :es-administrador="esAdministrador"
-        @nuevo-proyecto="mostrarModalProyecto = true"
-        @eliminar-proyecto="handleEliminarProyecto"
+        @nuevo-proyecto="abrirModalProyecto"
+        @eliminar-proyecto="abrirConfirmacionEliminar"
         @seleccionar-proyecto="(id) => { proyectoSeleccionadoId = id; formIntegrante.proyectoId = id }"
       />
 
@@ -373,21 +402,28 @@ const getRolBadgeClass = (rol: string) => {
             <div class="field-group">
               <label>Rol Predeterminado</label>
               <select v-model="formIntegrante.rol">
-                <option value="Desarrollador">Desarrollador</option>
+                <option value="Jefe de Proyecto">Jefe de Proyecto</option>
                 <option value="Analista">Analista</option>
-                <option value="Tester">Tester</option>
-                <option value="Líder de Proyecto">Líder de Proyecto</option>
                 <option value="Diseñador">Diseñador</option>
+                <option value="Implementador">Implementador</option>
+                <option value="Tester">Tester</option>
               </select>
             </div>
 
             <div class="field-group">
               <label>Permiso</label>
               <select v-model="formIntegrante.permiso">
-                <option value="Solo lectura">Solo lectura</option>
-                <option value="Editor">Editor</option>
-                <option value="Comentador">Comentador</option>
+                <option value="LECTURA">Solo lectura</option>
+                <option value="EDITOR">Editor</option>
+                <option value="COMENTARIO">Comentador</option>
               </select>
+            </div>
+
+            <div v-if="mensajeErrorIntegrante" class="dashboard-message error-message" role="alert">
+              {{ mensajeErrorIntegrante }}
+            </div>
+            <div v-if="mensajeExitoIntegrante" class="dashboard-message success-message" role="status">
+              {{ mensajeExitoIntegrante }}
             </div>
 
             <div class="form-buttons">
@@ -403,23 +439,148 @@ const getRolBadgeClass = (rol: string) => {
       </div>
     </main>
 
-    <div v-if="mostrarModalProyecto" class="modal-backdrop" @click.self="mostrarModalProyecto = false">
-      <div class="modal-card">
-        <h3 class="modal-title">Crear Nuevo Proyecto</h3>
+    <div v-if="mostrarModalProyecto" class="modal-backdrop" @click.self="cerrarModalProyecto">
+      <div
+        class="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="project-modal-title"
+      >
+        <h3 id="project-modal-title" class="modal-title">
+          {{ proyectoPendiente ? 'Completar asignación de integrante' : 'Crear Nuevo Proyecto' }}
+        </h3>
+        <p v-if="mensajeError" class="project-form-error" role="alert">
+          {{ mensajeError }}
+        </p>
+        <p v-if="cargandoOpcionesProyecto" class="project-form-hint">
+          Cargando integrantes y roles disponibles...
+        </p>
+        <p v-else-if="usuariosProyecto.length === 0" class="project-form-hint">
+          No hay integrantes registrados. Crea primero una cuenta desde Gestión de usuarios.
+        </p>
+        <p v-else-if="rolesProyecto.length === 0" class="project-form-hint">
+          No hay roles de proyecto disponibles.
+        </p>
         <form class="member-form" @submit.prevent="handleCrearProyecto">
           <div class="field-group">
             <label>Nombre del Proyecto</label>
-            <input v-model="formProyecto.nombre" type="text" placeholder="Nombre del proyecto" required />
+            <input
+              v-model="formProyecto.nombre"
+              type="text"
+              placeholder="Nombre del proyecto"
+              :disabled="Boolean(proyectoPendiente)"
+              required
+            />
           </div>
           <div class="field-group">
-            <label>Fase Inicial</label>
-            <input v-model="formProyecto.faseActual" type="text" required />
+            <label>Descripción (opcional)</label>
+            <input
+              v-model="formProyecto.descripcion"
+              type="text"
+              placeholder="Describe brevemente el proyecto"
+              :disabled="Boolean(proyectoPendiente)"
+            />
+          </div>
+          <div class="field-group">
+            <label>Integrante inicial</label>
+            <select
+              v-model="formProyecto.idUsuario"
+              :disabled="cargandoOpcionesProyecto || usuariosProyecto.length === 0"
+              required
+            >
+              <option value="" disabled>Selecciona un integrante</option>
+              <option v-for="usuario in usuariosProyecto" :key="usuario.id" :value="usuario.id">
+                {{ usuario.nombre }} ({{ usuario.correo }})
+              </option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Rol en el proyecto</label>
+            <select
+              v-model="formProyecto.idRol"
+              :disabled="cargandoOpcionesProyecto || rolesProyecto.length === 0"
+              required
+            >
+              <option value="" disabled>Selecciona un rol</option>
+              <option v-for="rol in rolesProyecto" :key="rol.id" :value="rol.id">
+                {{ rol.nombre }}
+              </option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Permiso</label>
+            <select v-model="formProyecto.permiso">
+              <option value="LECTURA">Solo lectura</option>
+              <option value="COMENTARIO">Comentador</option>
+              <option value="EDITOR">Editor</option>
+            </select>
           </div>
           <div class="form-buttons">
-            <button type="button" class="btn-discard" @click="mostrarModalProyecto = false">Cancelar</button>
-            <button type="submit" class="btn-submit">Guardar Proyecto</button>
+            <button
+              type="button"
+              class="btn-discard"
+              :disabled="guardandoProyecto"
+              @click="cerrarModalProyecto"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              class="btn-submit"
+              :disabled="
+                guardandoProyecto ||
+                cargandoOpcionesProyecto ||
+                usuariosProyecto.length === 0 ||
+                rolesProyecto.length === 0
+              "
+            >
+              {{
+                guardandoProyecto
+                  ? 'Guardando...'
+                  : proyectoPendiente
+                    ? 'Reintentar asignación'
+                    : 'Crear proyecto'
+              }}
+            </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <div
+      v-if="proyectoAEliminar"
+      class="modal-backdrop"
+      @click.self="cerrarConfirmacionEliminar"
+    >
+      <div
+        class="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-project-title"
+      >
+        <h3 id="delete-project-title" class="modal-title">Eliminar proyecto</h3>
+        <p class="project-form-hint">
+          ¿Estás seguro de que deseas eliminar
+          <strong>{{ proyectoAEliminar.nombre }}</strong>?
+        </p>
+        <div class="form-buttons">
+          <button
+            type="button"
+            class="btn-delete-confirm"
+            :disabled="confirmandoEliminacion"
+            @click="confirmarEliminarProyecto"
+          >
+            {{ confirmandoEliminacion ? 'Eliminando...' : 'Sí, eliminar' }}
+          </button>
+          <button
+            type="button"
+            class="btn-discard"
+            :disabled="confirmandoEliminacion"
+            @click="cerrarConfirmacionEliminar"
+          >
+            No, cancelar
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -817,6 +978,21 @@ const getRolBadgeClass = (rol: string) => {
   background-color: #006f63;
 }
 
+.btn-delete-confirm {
+  background-color: #932626;
+  color: #ffffff;
+  border: none;
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-delete-confirm:hover {
+  background-color: #ad3939;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -831,9 +1007,36 @@ const getRolBadgeClass = (rol: string) => {
   background: #ffffff;
   border-radius: 12px;
   padding: 24px;
-  width: 100%;
-  max-width: 400px;
+  width: min(100%, 460px);
   border: 1px solid #e2e8f0;
+}
+
+.project-form-error,
+.project-form-hint {
+  margin: 0 0 14px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.project-form-error {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.project-form-hint {
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #075985;
+}
+
+.btn-discard:disabled,
+.btn-submit:disabled,
+.btn-delete-confirm:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .modal-title {

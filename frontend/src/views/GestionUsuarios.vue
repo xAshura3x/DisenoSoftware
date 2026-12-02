@@ -173,7 +173,7 @@ onMounted(() => {
           <p class="subtitle">Administra las cuentas registradas en la plataforma.</p>
         </div>
         <button type="button" class="primary-button" @click="mostrarFormulario = !mostrarFormulario">
-          {{ mostrarFormulario ? 'Cancelar' : 'Nuevo usuario' }}
+          Nuevo usuario
         </button>
       </header>
 

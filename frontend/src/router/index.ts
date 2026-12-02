@@ -40,8 +40,7 @@ const router = createRouter({
     },
     {
       path: '/registro',
-      name: 'register',
-      component: LoginView,
+      redirect: { name: 'login' },
     },
   ],
 })
@@ -53,7 +52,7 @@ router.beforeEach(async (to) => {
   }
 
   const esRutaAutenticacion =
-    to.name === 'home' || to.name === 'login' || to.name === 'register'
+    to.name === 'home' || to.name === 'login'
 
   if (esRutaAutenticacion && authStore.usuario) {
     return { name: 'dashboard' }

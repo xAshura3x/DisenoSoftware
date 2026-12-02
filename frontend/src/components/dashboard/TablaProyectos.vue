@@ -445,7 +445,7 @@ const getEstadoClass = (estado?: string) => {
 }
 
 .col-actions {
-  text-align: right;
+  text-align: left;
   white-space: nowrap;
 }
 

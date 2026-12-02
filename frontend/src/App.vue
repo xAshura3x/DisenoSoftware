@@ -13,7 +13,7 @@ const rolUsuario = computed(() =>
   authStore.usuario?.esAdministrador ? 'Administrador' : 'Integrante',
 )
 const isAuthRoute = computed(
-  () => route.path === '/' || route.path === '/login' || route.path === '/registro',
+  () => route.path === '/' || route.path === '/login',
 )
 
 onMounted(() => {
