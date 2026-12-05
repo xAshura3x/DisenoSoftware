@@ -1,15 +1,20 @@
 import bcrypt from 'bcrypt';
 import type { CrearUsuarioDTO } from '../../dtos/usuario.dto';
 import { Usuario } from '../../data/entidades/Usuario';
+import { AccesoCursos } from '../../data/repositorios/AccesoCursos';
 import { AccesoUsuarios } from '../../data/repositorios/AccesoUsuarios';
 import { ErrorNegocio } from '../../utilidades/ErrorNegocio';
 import { esCorreo, esUuid, textoNoVacio } from '../../utilidades/validaciones';
+import type { Curso } from '../../data/entidades/Curso';
 
 const RONDAS_HASH = 10;
 const LARGO_MINIMO_CLAVE = 8;
 
 export class GestorUsuarios {
-  constructor(private readonly acceso = new AccesoUsuarios()) {}
+  constructor(
+    private readonly acceso = new AccesoUsuarios(),
+    private readonly accesoCursos = new AccesoCursos(),
+  ) {}
 
   async crearUsuario(dto: CrearUsuarioDTO): Promise<Usuario> {
     if (!textoNoVacio(dto?.nombre)) {
@@ -32,6 +37,7 @@ export class GestorUsuarios {
     usuario.correo = correo;
     usuario.contrasenaHash = await bcrypt.hash(dto.contrasena, RONDAS_HASH);
     usuario.esAdministrador = dto.esAdministrador === true;
+    usuario.cursos = await this.resolverCursos(dto.idsCursos);
     return this.acceso.guardar(usuario);
   }
 
@@ -62,5 +68,28 @@ export class GestorUsuarios {
   contarUsuarios(): Promise<number> {
     return this.acceso.contar();
   }
+
+  listarCursosProyecto(): Promise<Curso[]> {
+    return this.accesoCursos.listarCursosProyecto();
+  }
+
+  private async resolverCursos(idsCursos: unknown): Promise<Curso[]> {
+    if (idsCursos === undefined) return [];
+    if (
+      !Array.isArray(idsCursos) ||
+      !idsCursos.every((cursoId) => typeof cursoId === 'string' && esUuid(cursoId))
+    ) {
+      throw new ErrorNegocio('Debes seleccionar una lista válida de cursos');
+    }
+
+    const idsUnicos = [...new Set(idsCursos)];
+    const catalogo = await this.accesoCursos.listarCursosProyecto();
+    const permitidos = new Set(catalogo.map((curso) => curso.id));
+    if (idsUnicos.some((cursoId) => !permitidos.has(cursoId))) {
+      throw new ErrorNegocio('Alguno de los cursos seleccionados no existe');
+    }
+    return this.accesoCursos.buscarPorIds(idsUnicos);
+  }
+
 }
 

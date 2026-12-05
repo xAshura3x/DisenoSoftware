@@ -55,6 +55,7 @@ export interface DashboardResponse {
     tareasAsignadas: number | null
   }
   proyectos: ProyectoItem[]
+  alarmas?: AlarmaItem[]
 }
 
 export async function getDashboardData(): Promise<DashboardResponse> {
@@ -110,6 +111,16 @@ export function eliminarProyectoApi(id: string | number): Promise<void> {
   })
 }
 
+export type TipoAlarma = 'SIN_INTEGRANTES' | 'SIN_JEFE' | 'SIN_EDITOR'
+
+export interface AlarmaItem {
+  id: string
+  tipo: TipoAlarma
+  mensaje: string
+  idProyecto: string
+  nombreProyecto: string
+}
+
 export function registrarIntegranteApi(datos: {
   proyectoId: string | number
   idUsuario?: string
@@ -153,4 +164,5 @@ export function registrarIntegranteApi(datos: {
       body: JSON.stringify({ idUsuario, idsRoles, permiso }),
     })
   })()
+
 }

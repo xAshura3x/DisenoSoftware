@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { aUsuarioDTO } from '../dtos/usuario.dto';
+import { aCursoUsuarioDTO, aUsuarioDTO } from '../dtos/usuario.dto';
 import { GestorUsuarios } from '../servicios/usuarios/GestorUsuarios';
 
 export class ControladorUsuario {
@@ -14,4 +14,10 @@ export class ControladorUsuario {
     const usuarios = await this.gestorUsuarios.listarUsuarios();
     res.json(usuarios.map(aUsuarioDTO));
   }
+
+  async listarCursos(_req: Request, res: Response): Promise<void> {
+    const cursos = await this.gestorUsuarios.listarCursosProyecto();
+    res.json(cursos.map(aCursoUsuarioDTO));
+  }
+
 }

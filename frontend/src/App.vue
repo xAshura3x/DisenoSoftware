@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
+import BotonFeedback from '@/components/BotonFeedback.vue'
 import { useAuthStore } from '@/stores/auth.store'
 
 const route = useRoute()
@@ -51,6 +52,7 @@ onMounted(() => {
     </div>
 
     <AppFooter v-if="!isAuthRoute" />
+    <BotonFeedback />
   </div>
 </template>
 
@@ -75,6 +77,10 @@ body, html, #app {
   flex: 1;
   display: flex;
   width: 100%;
+}
+
+.app-layout:has(.loading-container) .report-widget {
+  display: none;
 }
 
 .success-toast {

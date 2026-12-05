@@ -31,6 +31,14 @@ export class AccesoParticipaciones {
   ): Promise<ParticipacionProyecto | null> {
     return this.repo.findOne({
       where: { proyecto: { id: idProyecto }, usuario: { id: idUsuario } },
+      relations: { roles: true },
+    });
+  }
+
+  buscarPorIdYProyecto(id: string, idProyecto: string): Promise<ParticipacionProyecto | null> {
+    return this.repo.findOne({
+      where: { id, proyecto: { id: idProyecto } },
+      relations: { usuario: true, roles: true, proyecto: true },
     });
   }
 }

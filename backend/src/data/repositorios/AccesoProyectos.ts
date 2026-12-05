@@ -22,7 +22,7 @@ export class AccesoProyectos {
   listarConIntegrantes(ids?: string[]): Promise<Proyecto[]> {
     return this.repo.find({
       where: ids ? { id: In(ids) } : {},
-      relations: { participantes: { usuario: true, roles: true } },
+      relations: { participantes: { usuario: true, roles: true }, curso: true },
       order: { nombre: 'ASC' },
     });
   }

@@ -1,16 +1,28 @@
 import type { ParticipacionProyecto, Permiso } from '../data/entidades/ParticipacionProyecto';
-import type { Proyecto } from '../data/entidades/Proyecto';
+import type { FaseProyecto, Proyecto } from '../data/entidades/Proyecto';
 import { ROL_JEFE_PROYECTO, type Rol } from '../data/entidades/Rol';
 
 export interface ProyectoDTO {
   nombre: string;
-  descripcion?: string;
+  descripcion?: string | null;
+  idCurso?: string;
+  faseActual?: FaseProyecto;
 }
 
-export interface AsignarIntegranteDTO {
-  idUsuario: string;
+export interface ActualizarProyectoDTO {
+  nombre?: string;
+  descripcion?: string | null;
+  idCurso?: string;
+  faseActual?: FaseProyecto;
+}
+
+export interface RolesIntegranteDTO {
   idsRoles: string[];
   permiso?: Permiso;
+}
+
+export interface AsignarIntegranteDTO extends RolesIntegranteDTO {
+  idUsuario: string;
 }
 
 export interface ProyectoResumenDTO {
@@ -19,6 +31,8 @@ export interface ProyectoResumenDTO {
   descripcion: string | null;
   lider: string | null;
   totalIntegrantes: number;
+  curso: { id: string; nombre: string; semestre: string } | null;
+  faseActual: FaseProyecto;
 }
 
 export interface IntegranteDTO {
@@ -37,6 +51,10 @@ export function aProyectoResumenDTO(p: Proyecto): ProyectoResumenDTO {
     descripcion: p.descripcion ?? null,
     lider: lider?.usuario.nombre ?? null,
     totalIntegrantes: p.participantes?.length ?? 0,
+    curso: p.curso
+      ? { id: p.curso.id, nombre: p.curso.nombre, semestre: p.curso.semestre }
+      : null,
+    faseActual: p.faseActual,
   };
 }
 

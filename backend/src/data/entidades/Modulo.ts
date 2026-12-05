@@ -1,32 +1,15 @@
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  ManyToOne,
-  PrimaryGeneratedColumn,
-  Unique,
-  type Relation,
-} from 'typeorm';
-import { Proyecto } from './Proyecto';
+import { Column, Entity, OneToMany } from 'typeorm';
+import { ElementoProyecto } from './ElementoProyecto';
+import { RequisitoSoftware } from './RequisitoSoftware';
 
 @Entity('modulos')
-@Unique(['proyecto', 'codigo'])
-export class Modulo {
-  @PrimaryGeneratedColumn('uuid')
-  id!: string;
+export class Modulo extends ElementoProyecto {
+  @Column({ type: 'integer' })
+  costo!: number;
 
   @Column({ type: 'varchar' })
-  codigo!: string;
+  prioridad!: string;
 
-  @Column({ type: 'varchar' })
-  nombre!: string;
-
-  @Column({ type: 'text', nullable: true })
-  descripcion?: string | null;
-
-  @CreateDateColumn()
-  fechaCreacion!: Date;
-
-  @ManyToOne(() => Proyecto, { nullable: false, onDelete: 'CASCADE' })
-  proyecto!: Relation<Proyecto>;
+  @OneToMany(() => RequisitoSoftware, (rs) => rs.modulo)
+  requisitosSoftware!: RequisitoSoftware[];
 }

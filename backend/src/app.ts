@@ -8,6 +8,7 @@ import proyectoRutas from './rutas/proyecto.rutas';
 import sesionRutas from './rutas/sesion.rutas';
 import dashboardRutas from './rutas/dashboard.rutas';
 import elementoRutas from './rutas/elemento.rutas';
+import retroalimentacionRutas from './rutas/retroalimentacion.rutas';
 
 export const app = express();
 
@@ -25,6 +26,7 @@ app.use(cookieParser());
 app.use('/api/usuarios', usuarioRutas);
 app.use('/api/proyectos', proyectoRutas);
 app.use('/api/proyectos', elementoRutas);
+app.use('/api/retroalimentaciones', retroalimentacionRutas);
 app.use('/api/sesion', sesionRutas);
 app.use('/api/dashboard', dashboardRutas);
 

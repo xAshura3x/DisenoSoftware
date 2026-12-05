@@ -16,12 +16,34 @@ export class ControladorProyecto {
       id: proyecto.id,
       nombre: proyecto.nombre,
       descripcion: proyecto.descripcion ?? null,
+      faseActual: proyecto.faseActual,
     });
   }
 
   async eliminarProyecto(req: Request, res: Response): Promise<void> {
     await this.fachada.eliminarProyecto(String(req.params.id));
     res.status(204).end();
+  }
+
+  async actualizarProyecto(req: Request, res: Response): Promise<void> {
+    const proyecto = await this.fachada.actualizarProyecto(
+      String(req.params.id),
+      req.body ?? {},
+    );
+    res.json({
+      id: proyecto.id,
+      nombre: proyecto.nombre,
+      descripcion: proyecto.descripcion ?? null,
+      faseActual: proyecto.faseActual,
+    });
+  }
+
+  async avanzarFase(req: Request, res: Response): Promise<void> {
+    const proyecto = await this.fachada.avanzarFase(
+      String(req.params.id),
+      res.locals.sesion as SesionUsuario,
+    );
+    res.json({ id: proyecto.id, faseActual: proyecto.faseActual });
   }
 
   async listarProyectos(_req: Request, res: Response): Promise<void> {
@@ -35,6 +57,15 @@ export class ControladorProyecto {
       req.body ?? {},
     );
     res.status(201).json(aIntegranteDTO(participacion));
+  }
+
+  async actualizarIntegrante(req: Request, res: Response): Promise<void> {
+    const participacion = await this.fachada.actualizarIntegrante(
+      String(req.params.id),
+      String(req.params.idParticipacion),
+      req.body ?? {},
+    );
+    res.json(aIntegranteDTO(participacion));
   }
 
   async listarIntegrantes(req: Request, res: Response): Promise<void> {
@@ -66,21 +97,25 @@ export class ControladorProyecto {
       resumen: {
         proyectosActivos: resumen.proyectos.length,
         totalUsuarios: resumen.totalUsuarios,
-        alertasInconsistencias: null,
         tareasAsignadas: null,
       },
       proyectos: resumen.proyectos.map((proyecto) => {
         const dto = aProyectoResumenDTO(proyecto);
+        const participacionUsuario = proyecto.participantes?.find(
+          (participante) => participante.usuario.id === sesion.id,
+        );
         return {
           ...dto,
           miembrosCount: dto.totalIntegrantes,
-          faseActual: 'Sin definir',
           estado: 'Activo',
-          miRol: null,
+          miRol: participacionUsuario?.roles.map((rol) => rol.nombre).join(', ') || null,
+          miPermiso: participacionUsuario?.permiso ?? null,
           integrantes: sesion.esAdministrador
             ? (proyecto.participantes ?? []).map((participante) => ({
                 id: participante.id,
                 nombre: participante.usuario.nombre,
+                usuarioId: participante.usuario.id,
+                roles: participante.roles.map((rol) => ({ id: rol.id, nombre: rol.nombre })),
                 rolAsignado: participante.roles.map((rol) => rol.nombre).join(', ') || 'Integrante',
                 permiso: participante.permiso,
               }))
