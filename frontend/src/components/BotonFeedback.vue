@@ -2,12 +2,16 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
+import { guardarRetroalimentacion } from '@/services/retroalimentacion'
 
 const authStore = useAuthStore()
 const route = useRoute()
 const formularioAbierto = ref(false)
 const tipoError = ref('Error o fallo')
 const descripcion = ref('')
+const calificacion = ref(5)
+const enviando = ref(false)
+const errorEnvio = ref('')
 const bottomOffset = ref(24)
 let animationFrame: number | undefined
 
@@ -53,20 +57,31 @@ function cerrarFormulario(): void {
 }
 
 async function reportarError(): Promise<void> {
+  if (enviando.value) return
+
   const cuerpo = [
     `Tipo de reporte: ${tipoError.value}`,
     `Contexto: ${descripcion.value.trim()}`,
-    `Página: ${window.location.href}`,
+    `Página: ${window.location.origin}${window.location.pathname}`,
   ].join('\n\n')
 
+  enviando.value = true
+  errorEnvio.value = ''
   try {
-    await navigator.clipboard.writeText(cuerpo)
-  } catch {
+    await guardarRetroalimentacion({
+      calificacion: calificacion.value,
+      comentario: cuerpo,
+    })
+    authStore.establecerMensajeExito('Gracias por compartir tu retroalimentación.')
+    descripcion.value = ''
+    formularioAbierto.value = false
+  } catch (error) {
+    errorEnvio.value = error instanceof Error
+      ? error.message
+      : 'No se pudo enviar la retroalimentación. Inténtalo de nuevo.'
+  } finally {
+    enviando.value = false
   }
-
-  authStore.establecerMensajeExito('Se ha reportado el error, nuestro equipo lo revisará.')
-  descripcion.value = ''
-  formularioAbierto.value = false
 }
 </script>
 
@@ -87,7 +102,7 @@ async function reportarError(): Promise<void> {
       <header class="report-panel-header">
         <div>
           <p class="report-eyebrow">Ayúdanos a mejorar</p>
-          <h2 id="report-title">Reportar un error</h2>
+          <h2 id="report-title">Enviar retroalimentación</h2>
         </div>
         <button
           type="button"
@@ -108,6 +123,15 @@ async function reportarError(): Promise<void> {
           <option>Otro</option>
         </select>
 
+        <label for="report-rating">Calificación</label>
+        <select id="report-rating" v-model.number="calificacion">
+          <option :value="5">5 — Excelente</option>
+          <option :value="4">4 — Bueno</option>
+          <option :value="3">3 — Regular</option>
+          <option :value="2">2 — Malo</option>
+          <option :value="1">1 — Muy malo</option>
+        </select>
+
         <label for="report-description">Contexto</label>
         <textarea
           id="report-description"
@@ -118,7 +142,10 @@ async function reportarError(): Promise<void> {
           placeholder="Describe el error que encontraste..."
         />
 
-        <button type="submit" class="submit-button">Reportar error</button>
+        <p v-if="errorEnvio" class="form-error" role="alert">{{ errorEnvio }}</p>
+        <button type="submit" class="submit-button" :disabled="enviando">
+          {{ enviando ? 'Enviando...' : 'Enviar retroalimentación' }}
+        </button>
       </form>
     </section>
 
@@ -127,8 +154,8 @@ async function reportarError(): Promise<void> {
       class="report-trigger"
       :aria-expanded="formularioAbierto"
       aria-controls="report-panel"
-      :aria-label="formularioAbierto ? 'Cerrar reporte de errores' : 'Reportar un error'"
-      title="Reportar un error"
+      :aria-label="formularioAbierto ? 'Cerrar formulario de retroalimentación' : 'Enviar retroalimentación'"
+      title="Enviar retroalimentación"
       @click="formularioAbierto = !formularioAbierto"
     >
       <img src="/reportes.png" alt="" />
@@ -300,6 +327,17 @@ async function reportarError(): Promise<void> {
 
 .submit-button:hover {
   background: #115e59;
+}
+
+.submit-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.form-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.82rem;
 }
 
 @media (max-width: 480px) {

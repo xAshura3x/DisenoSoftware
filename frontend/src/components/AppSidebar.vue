@@ -12,7 +12,16 @@ const route = useRoute()
   <aside class="vibedocs-sidebar">
     <div class="sidebar-group-title">MÓDULOS</div>
     <nav class="sidebar-menu">
-      <RouterLink to="/dashboard" class="menu-link" :class="{ active: route.path === '/dashboard' }">
+      <RouterLink
+        v-if="esAdministrador"
+        to="/dashboard"
+        class="menu-link"
+        :class="{
+          active:
+            route.path === '/dashboard' ||
+            (esAdministrador && route.path.startsWith('/proyectos/')),
+        }"
+      >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
             <rect x="3" y="3" width="7" height="7" rx="1.5" />
             <rect x="14" y="3" width="7" height="7" rx="1.5" />
@@ -22,6 +31,7 @@ const route = useRoute()
         <span>Dashboard</span>
       </RouterLink>
       <RouterLink
+        v-if="!esAdministrador"
         to="/proyectos"
         class="menu-link"
         :class="{ active: route.path.startsWith('/proyectos') }"

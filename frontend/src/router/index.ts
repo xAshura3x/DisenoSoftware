@@ -3,6 +3,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import LoginView from '@/views/Login.vue'
 import UserManagementView from '@/views/GestionUsuarios.vue'
 import DashboardView from '@/views/DashboardView.vue'
+import ProjectsView from '@/views/ProyectosView.vue'
 import ElementosProyectoView from '@/views/ElementosProyectoView.vue'
 
 const router = createRouter({
@@ -31,7 +32,8 @@ const router = createRouter({
     },
     {
       path: '/proyectos',
-      redirect: { name: 'dashboard' },
+      name: 'projects',
+      component: ProjectsView,
     },
     {
       path: '/proyectos/:id/elementos',
@@ -55,15 +57,23 @@ router.beforeEach(async (to) => {
     to.name === 'home' || to.name === 'login'
 
   if (esRutaAutenticacion && authStore.usuario) {
-    return { name: 'dashboard' }
+    return { name: authStore.usuario.esAdministrador ? 'dashboard' : 'projects' }
   }
 
   if (!esRutaAutenticacion && !authStore.usuario) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 
-  if (to.meta.requiereAdministrador && !authStore.usuario?.esAdministrador) {
+  if (to.name === 'dashboard' && !authStore.usuario?.esAdministrador) {
+    return { name: 'projects' }
+  }
+
+  if (to.name === 'projects' && authStore.usuario?.esAdministrador) {
     return { name: 'dashboard' }
+  }
+
+  if (to.meta.requiereAdministrador && !authStore.usuario?.esAdministrador) {
+    return { name: 'projects' }
   }
 
   return true

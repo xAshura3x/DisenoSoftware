@@ -1,30 +1,31 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
-import PanelAlertas from '@/components/dashboard/PanelAlertas.vue'
-import { useRoute } from 'vue-router'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import TablaProyectos from '@/components/dashboard/TablaProyectos.vue'
 import TarjetaResumen from '@/components/dashboard/TarjetaResumen.vue'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import AppSidebar from '@/components/AppSidebar.vue'
 import {
   fetchDashboard,
+  FASES_PROYECTO,
   registrarIntegranteApi,
+  actualizarIntegranteApi,
   crearProyectoApi,
+  actualizarProyectoApi,
   eliminarProyectoApi,
-  type AlarmaItem,
+  listarCursosProyectoApi,
   listarRolesProyectoApi,
   listarUsuariosProyectoApi,
+  type CursoProyectoItem,
+  type FaseProyecto,
+  type IntegranteItem,
   type ProyectoCreado,
   type ProyectoItem,
   type RolProyectoItem,
   type UsuarioAsignable
 } from '@/services/dashboard'
 
-const route = useRoute()
-
 const cargando = ref(false)
 const rolCargado = ref(false)
-const esAdministrador = ref(false)
 const mensajeError = ref('')
 const mensajeExito = ref('')
 const resumen = ref<{ totalProyectos: number | null; totalUsuarios: number | null }>({
@@ -35,34 +36,118 @@ const resumen = ref<{ totalProyectos: number | null; totalUsuarios: number | nul
 const proyectos = ref<ProyectoItem[]>([])
 const usuariosProyecto = ref<UsuarioAsignable[]>([])
 const rolesProyecto = ref<RolProyectoItem[]>([])
+const cursosProyecto = ref<CursoProyectoItem[]>([])
 const cargandoOpcionesProyecto = ref(false)
 const guardandoProyecto = ref(false)
 const proyectoPendiente = ref<ProyectoCreado | null>(null)
-const alarmas = ref<AlarmaItem[]>([])
 
 const proyectoSeleccionadoId = ref<number | string>('')
+const editandoIntegranteId = ref<string | number | null>(null)
+const mensajeErrorIntegrante = ref('')
+const mensajeExitoIntegrante = ref('')
 
 const proyectoSeleccionado = computed(() =>
   proyectos.value.find((p) => String(p.id) === String(proyectoSeleccionadoId.value)) || null
 )
 
 const integrantesActuales = computed(() => proyectoSeleccionado.value?.integrantes || [])
+const usuariosDisponiblesIntegrante = computed(() => {
+  const usuariosAsignados = new Set(
+    integrantesActuales.value
+      .filter((integrante) => String(integrante.id) !== String(editandoIntegranteId.value))
+      .map((integrante) => integrante.usuarioId),
+  )
+  return usuariosProyecto.value.filter(
+    (usuario) => !usuario.esAdministrador && !usuariosAsignados.has(usuario.id),
+  )
+})
+const valorSugerenciaUsuario = (idUsuario: string) => {
+  const usuario = usuariosProyecto.value.find((item) => item.id === idUsuario)
+  if (!usuario) return ''
+  const nombreNormalizado = usuario.nombre.trim().toLocaleLowerCase()
+  const nombreDuplicado = usuariosProyecto.value.filter(
+    (item) => item.nombre.trim().toLocaleLowerCase() === nombreNormalizado,
+  ).length > 1
+  return nombreDuplicado ? `${usuario.nombre} (${usuario.correo})` : usuario.nombre
+}
+const idUsuarioIntegrante = computed(
+  () =>
+    usuariosDisponiblesIntegrante.value.find(
+      (usuario) => valorSugerenciaUsuario(usuario.id) === formIntegrante.nombreUsuario,
+    )?.id ?? '',
+)
+const idUsuarioProyecto = computed(
+  () =>
+    usuariosProyecto.value.find(
+      (usuario) => valorSugerenciaUsuario(usuario.id) === formProyecto.nombreUsuario,
+    )?.id ?? '',
+)
+const sugerenciasIntegrante = computed(() =>
+  usuariosDisponiblesIntegrante.value.map((usuario) => ({
+    id: usuario.id,
+    valor: valorSugerenciaUsuario(usuario.id),
+  })),
+)
+const sugerenciasProyecto = computed(() =>
+  usuariosProyecto.value.map((usuario) => ({
+    id: usuario.id,
+    valor: valorSugerenciaUsuario(usuario.id),
+  })),
+)
 
 const formIntegrante = reactive({
   proyectoId: '' as number | string,
-  nombreCompleto: '',
-  rol: 'Implementador',
+  nombreUsuario: '',
+  idsRoles: [] as string[],
   permiso: 'LECTURA' as 'LECTURA' | 'EDITOR' | 'COMENTARIO'
 })
 
 const mostrarModalProyecto = ref(false)
+const proyectoEnEdicion = ref<ProyectoItem | null>(null)
+const guardandoEdicionProyecto = ref(false)
+const formEdicionProyecto = reactive({
+  nombre: '',
+  descripcion: '',
+  idCurso: '',
+  faseActual: FASES_PROYECTO[0] as FaseProyecto,
+})
 const proyectoAEliminar = ref<ProyectoItem | null>(null)
 const confirmandoEliminacion = ref(false)
+
+const rolImplementadorId = computed(
+  () => rolesProyecto.value.find((rol) => rol.nombre === 'Implementador')?.id ?? '',
+)
+
+const cargarCatalogosAdministracion = async () => {
+  cargandoOpcionesProyecto.value = true
+  try {
+    const [usuarios, roles, cursos] = await Promise.all([
+      listarUsuariosProyectoApi(),
+      listarRolesProyectoApi(),
+      listarCursosProyectoApi(),
+    ])
+    usuariosProyecto.value = usuarios.filter((usuario) => !usuario.esAdministrador)
+    rolesProyecto.value = roles
+    cursosProyecto.value = cursos
+    if (formIntegrante.idsRoles.length === 0 && rolImplementadorId.value) {
+      formIntegrante.idsRoles = [rolImplementadorId.value]
+    }
+    if (formProyecto.idsRoles.length === 0) {
+      const liderId = roles.find((rol) => rol.nombre === 'Jefe de proyecto')?.id
+      formProyecto.idsRoles = [liderId ?? roles[0]?.id ?? ''].filter(Boolean)
+    }
+    if (!formProyecto.idCurso) formProyecto.idCurso = cursos[0]?.id ?? ''
+  } finally {
+    cargandoOpcionesProyecto.value = false
+  }
+}
 const formProyecto = reactive({
   nombre: '',
   descripcion: '',
-  idUsuario: '',
-  idRol: '',
+  idCurso: '',
+  faseActual: FASES_PROYECTO[0] as FaseProyecto,
+  nombreUsuario: '',
+  idsRoles: [] as string[],
   permiso: 'LECTURA' as 'LECTURA' | 'COMENTARIO' | 'EDITOR'
 })
 
@@ -72,8 +157,6 @@ const cargarDatos = async () => {
   mensajeError.value = ''
   try {
     const data = await fetchDashboard()
-    esAdministrador.value = data.usuario.esAdministrador
-    alarmas.value = data.alarmas ?? []
     if (data.resumen) {
       resumen.value = {
         totalProyectos: data.resumen.totalProyectos ?? data.resumen.proyectosActivos ?? data.proyectos.length,
@@ -82,13 +165,19 @@ const cargarDatos = async () => {
     }
     if (Array.isArray(data.proyectos)) {
       proyectos.value = data.proyectos
-      const primerId = data.proyectos[0]?.id
-      if (primerId !== undefined) {
-        proyectoSeleccionadoId.value = primerId
-        formIntegrante.proyectoId = primerId
+      if (!data.proyectos.some((proyecto) => String(proyecto.id) === String(proyectoSeleccionadoId.value))) {
+        const primerId = data.proyectos[0]?.id
+        if (primerId !== undefined) proyectoSeleccionadoId.value = primerId
       }
     }
+    formIntegrante.proyectoId = proyectoSeleccionadoId.value
     rolCargado.value = true
+    try {
+      await cargarCatalogosAdministracion()
+    } catch (error) {
+      mensajeError.value =
+        error instanceof Error ? error.message : 'No se pudieron cargar cursos, usuarios y roles.'
+    }
   } catch (error) {
     rolCargado.value = false
     mensajeError.value =
@@ -103,20 +192,31 @@ const cargarDatos = async () => {
 onMounted(() => {
   cargarDatos()
 })
-const mensajeErrorIntegrante = ref('')
-const mensajeExitoIntegrante = ref('')
 
 const handleRegistrarIntegrante = async () => {
   mensajeErrorIntegrante.value = ''
   mensajeExitoIntegrante.value = ''
-  if (!formIntegrante.nombreCompleto.trim()) {
-    mensajeErrorIntegrante.value = 'Debes indicar el nombre del usuario que deseas registrar.'
+  if (!idUsuarioIntegrante.value || formIntegrante.idsRoles.length === 0) {
+    mensajeErrorIntegrante.value = 'Selecciona un usuario y al menos un rol para el proyecto.'
     return
   }
 
   try {
-    await registrarIntegranteApi({ ...formIntegrante })
-    mensajeExitoIntegrante.value = 'El integrante fue registrado correctamente.'
+    if (editandoIntegranteId.value !== null) {
+      await actualizarIntegranteApi(formIntegrante.proyectoId, editandoIntegranteId.value, {
+        idsRoles: formIntegrante.idsRoles,
+        permiso: formIntegrante.permiso,
+      })
+      mensajeExitoIntegrante.value = 'Los roles y permisos fueron actualizados correctamente.'
+    } else {
+      await registrarIntegranteApi({
+        proyectoId: formIntegrante.proyectoId,
+        idUsuario: idUsuarioIntegrante.value,
+        idsRoles: formIntegrante.idsRoles,
+        permiso: formIntegrante.permiso,
+      })
+      mensajeExitoIntegrante.value = 'El integrante fue registrado correctamente.'
+    }
     await cargarDatos()
     limpiarFormIntegrante()
   } catch (error) {
@@ -128,51 +228,49 @@ const handleRegistrarIntegrante = async () => {
 }
 
 const limpiarFormIntegrante = () => {
-  formIntegrante.nombreCompleto = ''
-  formIntegrante.rol = 'Implementador'
+  editandoIntegranteId.value = null
+  formIntegrante.nombreUsuario = ''
+  formIntegrante.idsRoles = rolImplementadorId.value ? [rolImplementadorId.value] : []
   formIntegrante.permiso = 'LECTURA'
 }
+
+const editarIntegrante = (integrante: IntegranteItem) => {
+  editandoIntegranteId.value = integrante.id
+  formIntegrante.nombreUsuario = valorSugerenciaUsuario(integrante.usuarioId)
+  formIntegrante.idsRoles = integrante.roles.map((rol) => rol.id)
+  formIntegrante.permiso = integrante.permiso as 'LECTURA' | 'EDITOR' | 'COMENTARIO'
+}
+
+watch(proyectoSeleccionadoId, (id) => {
+  formIntegrante.proyectoId = id
+  limpiarFormIntegrante()
+})
 
 const abrirModalProyecto = async () => {
   mostrarModalProyecto.value = true
   mensajeError.value = ''
-  if (usuariosProyecto.value.length > 0 && rolesProyecto.value.length > 0) {
-    if (!formProyecto.idRol) {
-      formProyecto.idRol =
-        rolesProyecto.value.find((rol) => rol.nombre === 'Jefe de proyecto')?.id ??
-        rolesProyecto.value[0]?.id ??
-        ''
-    }
-    return
-  }
-
-  cargandoOpcionesProyecto.value = true
   try {
-    const [usuarios, roles] = await Promise.all([
-      listarUsuariosProyectoApi(),
-      listarRolesProyectoApi()
-    ])
-    usuariosProyecto.value = usuarios.filter((usuario) => !usuario.esAdministrador)
-    rolesProyecto.value = roles
-    if (!formProyecto.idRol) {
-      formProyecto.idRol =
-        roles.find((rol) => rol.nombre === 'Jefe de proyecto')?.id ?? roles[0]?.id ?? ''
+    if (!usuariosProyecto.value.length || !rolesProyecto.value.length || !cursosProyecto.value.length) {
+      await cargarCatalogosAdministracion()
     }
   } catch (error) {
     mensajeError.value =
       error instanceof Error
         ? error.message
         : 'No se pudieron cargar los integrantes y roles disponibles.'
-  } finally {
-    cargandoOpcionesProyecto.value = false
   }
 }
 
 const limpiarFormProyecto = () => {
   formProyecto.nombre = ''
   formProyecto.descripcion = ''
-  formProyecto.idUsuario = ''
-  formProyecto.idRol = ''
+  formProyecto.idCurso = cursosProyecto.value[0]?.id ?? ''
+  formProyecto.faseActual = FASES_PROYECTO[0]
+  formProyecto.nombreUsuario = ''
+  formProyecto.idsRoles = rolesProyecto.value
+    .filter((rol) => rol.nombre === 'Jefe de proyecto')
+    .slice(0, 1)
+    .map((rol) => rol.id)
   formProyecto.permiso = 'LECTURA'
 }
 
@@ -189,8 +287,8 @@ const handleCrearProyecto = async () => {
     mensajeError.value = 'Debes indicar el nombre del proyecto.'
     return
   }
-  if (!formProyecto.idUsuario || !formProyecto.idRol) {
-    mensajeError.value = 'Selecciona un integrante y un rol para el proyecto.'
+  if (!formProyecto.idCurso || !idUsuarioProyecto.value || formProyecto.idsRoles.length === 0) {
+    mensajeError.value = 'Selecciona un curso, un integrante y al menos un rol para el proyecto.'
     return
   }
 
@@ -201,13 +299,15 @@ const handleCrearProyecto = async () => {
         nombre: formProyecto.nombre.trim(),
         ...(formProyecto.descripcion.trim()
           ? { descripcion: formProyecto.descripcion.trim() }
-          : {})
+          : {}),
+        idCurso: formProyecto.idCurso,
+        faseActual: formProyecto.faseActual,
       })
     }
     await registrarIntegranteApi({
       proyectoId: proyectoPendiente.value.id,
-      idUsuario: formProyecto.idUsuario,
-      idsRoles: [formProyecto.idRol],
+      idUsuario: idUsuarioProyecto.value,
+      idsRoles: formProyecto.idsRoles,
       permiso: formProyecto.permiso
     })
     proyectoPendiente.value = null
@@ -241,6 +341,58 @@ const handleEliminarProyecto = async (id: number | string) => {
       error instanceof Error
         ? error.message
         : 'No se pudo eliminar el proyecto. Intenta nuevamente.'
+  }
+}
+
+const abrirEditarProyecto = async (proyecto: ProyectoItem) => {
+  mensajeError.value = ''
+  try {
+    if (cursosProyecto.value.length === 0) await cargarCatalogosAdministracion()
+    formEdicionProyecto.nombre = proyecto.nombre
+    formEdicionProyecto.descripcion = proyecto.descripcion ?? ''
+    formEdicionProyecto.idCurso = proyecto.curso?.id ?? ''
+    formEdicionProyecto.faseActual = proyecto.faseActual
+    proyectoEnEdicion.value = proyecto
+  } catch (error) {
+    mensajeError.value =
+      error instanceof Error ? error.message : 'No se pudieron cargar los datos del proyecto.'
+  }
+}
+
+const cerrarEdicionProyecto = () => {
+  if (guardandoEdicionProyecto.value) return
+  proyectoEnEdicion.value = null
+}
+
+const guardarEdicionProyecto = async () => {
+  if (!proyectoEnEdicion.value || guardandoEdicionProyecto.value) return
+  mensajeError.value = ''
+  mensajeExito.value = ''
+  if (!formEdicionProyecto.nombre.trim()) {
+    mensajeError.value = 'El nombre del proyecto es obligatorio.'
+    return
+  }
+  if (!formEdicionProyecto.idCurso) {
+    mensajeError.value = 'Selecciona un curso para el proyecto.'
+    return
+  }
+
+  guardandoEdicionProyecto.value = true
+  try {
+    await actualizarProyectoApi(proyectoEnEdicion.value.id, {
+      nombre: formEdicionProyecto.nombre.trim(),
+      descripcion: formEdicionProyecto.descripcion.trim() || null,
+      idCurso: formEdicionProyecto.idCurso,
+      faseActual: formEdicionProyecto.faseActual,
+    })
+    proyectoEnEdicion.value = null
+    mensajeExito.value = 'El proyecto fue actualizado correctamente.'
+    await cargarDatos()
+  } catch (error) {
+    mensajeError.value =
+      error instanceof Error ? error.message : 'No se pudo actualizar el proyecto.'
+  } finally {
+    guardandoEdicionProyecto.value = false
   }
 }
 
@@ -283,7 +435,7 @@ const getRolBadgeClass = (rol: string) => {
   </div>
 
   <div v-else-if="rolCargado" class="workspace-wrapper">
-    <AppSidebar :es-administrador="esAdministrador" />
+    <AppSidebar :es-administrador="true" />
     <main class="workspace-main">
       <div v-if="mensajeError" class="dashboard-message error-message" role="alert">
         {{ mensajeError }}
@@ -293,7 +445,7 @@ const getRolBadgeClass = (rol: string) => {
         {{ mensajeExito }}
         <button type="button" aria-label="Cerrar mensaje" @click="mensajeExito = ''">×</button>
       </div>
-      <div v-if="(resumen.totalUsuarios !== null) && (esAdministrador)"  class="summary-row">
+      <div v-if="resumen.totalUsuarios !== null" class="summary-row">
         <TarjetaResumen
           titulo="Proyectos Registrados"
           :valor="proyectos.length"
@@ -304,18 +456,17 @@ const getRolBadgeClass = (rol: string) => {
           :valor="resumen.totalUsuarios"
           detalle="En plataforma"
         />
-        <TarjetaResumen titulo="Alertas Activas" :valor="alarmas.length" detalle="Inconsistencias" />
       </div>
-      <PanelAlertas :alarmas="alarmas" />
       <TablaProyectos
         :proyectos="proyectos"
-        :es-administrador="esAdministrador"
+        :es-administrador="true"
         @nuevo-proyecto="abrirModalProyecto"
+        @editar-proyecto="abrirEditarProyecto"
         @eliminar-proyecto="abrirConfirmacionEliminar"
         @seleccionar-proyecto="(id) => { proyectoSeleccionadoId = id; formIntegrante.proyectoId = id }"
       />
 
-      <div v-if="esAdministrador" class="bottom-admin-grid">
+      <div class="bottom-admin-grid">
         <section class="members-card">
           <div class="members-header">
             <div class="selector-group">
@@ -338,7 +489,6 @@ const getRolBadgeClass = (rol: string) => {
           </div>
 
           <p class="members-subtitle">
-            Gestione los permisos y roles de los miembros asignados
           </p>
 
           <div v-if="integrantesActuales.length === 0" class="empty-members">
@@ -350,17 +500,28 @@ const getRolBadgeClass = (rol: string) => {
               <thead>
                 <tr>
                   <th>Miembro</th>
-                  <th>Rol Asignado</th>
+                  <th>Roles Asignados</th>
                   <th>Permiso</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="item in integrantesActuales" :key="item.id">
-                  <td class="member-name">{{ item.nombre }}</td>
+                  <td class="member-name">
+                    <button
+                      type="button"
+                      class="link-button"
+                      :aria-label="`Editar roles y permisos de ${item.nombre}`"
+                      @click="editarIntegrante(item)"
+                    >
+                      {{ item.nombre }}
+                    </button>
+                  </td>
                   <td>
-                    <span :class="['role-pill', getRolBadgeClass(item.rolAsignado)]">
-                      {{ item.rolAsignado }}
-                    </span>
+                    <span
+                      v-for="rol in item.roles"
+                      :key="rol.id"
+                      :class="['role-pill', getRolBadgeClass(rol.nombre)]"
+                    >{{ rol.nombre }}</span>
                   </td>
                   <td class="member-perm">{{ item.permiso }}</td>
                 </tr>
@@ -377,11 +538,11 @@ const getRolBadgeClass = (rol: string) => {
               <line x1="20" y1="8" x2="20" y2="14" />
               <line x1="23" y1="11" x2="17" y2="11" />
             </svg>
-            <h3 class="form-card-title">Añadir Integrante</h3>
+            <h3 class="form-card-title">{{ editandoIntegranteId ? 'Editar Integrante' : 'Añadir Integrante' }}</h3>
           </div>
 
           <p class="form-card-desc">
-            Involucre a un nuevo miembro del equipo definiendo su rol principal de manera inmediata.
+            Asigne a cada integrante uno o varios roles y defina su nivel de permiso en el proyecto.
           </p>
 
           <form class="member-form" @submit.prevent="handleRegistrarIntegrante">
@@ -395,26 +556,29 @@ const getRolBadgeClass = (rol: string) => {
             </div>
 
             <div class="field-group">
-              <label>Nombre Completo</label>
+              <label>Usuario</label>
               <input
-                v-model="formIntegrante.nombreCompleto"
+                v-model.trim="formIntegrante.nombreUsuario"
+                list="usuarios-integrante"
                 type="text"
-                placeholder="Ej. Juan Pérez"
+                placeholder="Escribe el nombre del usuario"
+                autocomplete="off"
+                :disabled="Boolean(editandoIntegranteId)"
                 required
-              />
+              >
+              <datalist id="usuarios-integrante">
+                <option v-for="usuario in sugerenciasIntegrante" :key="usuario.id" :value="usuario.valor" />
+              </datalist>
             </div>
 
             <div class="field-group">
-              <label>Rol Predeterminado</label>
-              <select v-model="formIntegrante.rol">
-                <option value="Desarrollador">Desarrollador</option>
-                <option value="Analista">Analista</option>
-                <option value="Tester">Tester</option>
-                <option value="Líder de Proyecto">Líder de Proyecto</option>
-                <option value="Diseñador">Diseñador</option>
-                <option value="Implementador">Implementador</option>
-                <option value="Tester">Tester</option>
-              </select>
+              <label>Roles de proyecto (puedes seleccionar varios)</label>
+              <div class="role-options">
+                <label v-for="rol in rolesProyecto" :key="rol.id" class="role-checkbox">
+                  <input v-model="formIntegrante.idsRoles" type="checkbox" :value="rol.id">
+                  <span>{{ rol.nombre }}</span>
+                </label>
+              </div>
             </div>
 
             <div class="field-group">
@@ -435,15 +599,20 @@ const getRolBadgeClass = (rol: string) => {
 
             <div class="form-buttons">
               <button type="button" class="btn-discard" @click="limpiarFormIntegrante">
-                Descartar
+                {{ editandoIntegranteId ? 'Cancelar edición' : 'Descartar' }}
               </button>
-              <button type="submit" class="btn-submit" :disabled="proyectos.length === 0">
-                Registrar
+              <button
+                type="submit"
+                class="btn-submit"
+                :disabled="proyectos.length === 0 || !idUsuarioIntegrante"
+              >
+                {{ editandoIntegranteId ? 'Guardar roles' : 'Registrar' }}
               </button>
             </div>
           </form>
         </section>
       </div>
+
     </main>
 
     <div v-if="mostrarModalProyecto" class="modal-backdrop" @click.self="cerrarModalProyecto">
@@ -468,6 +637,9 @@ const getRolBadgeClass = (rol: string) => {
         <p v-else-if="rolesProyecto.length === 0" class="project-form-hint">
           No hay roles de proyecto disponibles.
         </p>
+        <p v-else-if="cursosProyecto.length === 0" class="project-form-hint">
+          No hay cursos disponibles para asociar al proyecto.
+        </p>
         <form class="member-form" @submit.prevent="handleCrearProyecto">
           <div class="field-group">
             <label>Nombre del Proyecto</label>
@@ -489,30 +661,58 @@ const getRolBadgeClass = (rol: string) => {
             />
           </div>
           <div class="field-group">
-            <label>Integrante inicial</label>
+            <label>Curso asociado</label>
             <select
-              v-model="formProyecto.idUsuario"
-              :disabled="cargandoOpcionesProyecto || usuariosProyecto.length === 0"
+              v-model="formProyecto.idCurso"
+              :disabled="Boolean(proyectoPendiente) || cargandoOpcionesProyecto || cursosProyecto.length === 0"
               required
             >
-              <option value="" disabled>Selecciona un integrante</option>
-              <option v-for="usuario in usuariosProyecto" :key="usuario.id" :value="usuario.id">
-                {{ usuario.nombre }} ({{ usuario.correo }})
+              <option value="" disabled>Selecciona un curso</option>
+              <option v-for="curso in cursosProyecto" :key="curso.id" :value="curso.id">
+                {{ curso.nombre }} · {{ curso.semestre }}
               </option>
             </select>
           </div>
           <div class="field-group">
-            <label>Rol en el proyecto</label>
+            <label>Fase inicial</label>
             <select
-              v-model="formProyecto.idRol"
-              :disabled="cargandoOpcionesProyecto || rolesProyecto.length === 0"
+              v-model="formProyecto.faseActual"
+              :disabled="Boolean(proyectoPendiente)"
               required
             >
-              <option value="" disabled>Selecciona un rol</option>
-              <option v-for="rol in rolesProyecto" :key="rol.id" :value="rol.id">
-                {{ rol.nombre }}
+              <option v-for="fase in FASES_PROYECTO" :key="fase" :value="fase">
+                {{ fase }}
               </option>
             </select>
+          </div>
+          <div class="field-group">
+            <label>Integrante inicial</label>
+            <input
+              v-model.trim="formProyecto.nombreUsuario"
+              list="usuarios-proyecto"
+              type="text"
+              placeholder="Escribe el nombre del usuario"
+              autocomplete="off"
+              :disabled="cargandoOpcionesProyecto || usuariosProyecto.length === 0"
+              required
+            >
+            <datalist id="usuarios-proyecto">
+              <option v-for="usuario in sugerenciasProyecto" :key="usuario.id" :value="usuario.valor" />
+            </datalist>
+          </div>
+          <div class="field-group">
+            <label>Roles en el proyecto (puedes seleccionar varios)</label>
+            <div class="role-options">
+              <label v-for="rol in rolesProyecto" :key="rol.id" class="role-checkbox">
+                <input
+                  v-model="formProyecto.idsRoles"
+                  type="checkbox"
+                  :value="rol.id"
+                  :disabled="cargandoOpcionesProyecto"
+                >
+                <span>{{ rol.nombre }}</span>
+              </label>
+            </div>
           </div>
           <div class="field-group">
             <label>Permiso</label>
@@ -538,7 +738,8 @@ const getRolBadgeClass = (rol: string) => {
                 guardandoProyecto ||
                 cargandoOpcionesProyecto ||
                 usuariosProyecto.length === 0 ||
-                rolesProyecto.length === 0
+                rolesProyecto.length === 0 ||
+                cursosProyecto.length === 0
               "
             >
               {{
@@ -552,6 +753,79 @@ const getRolBadgeClass = (rol: string) => {
           </div>
         </form>
       </div>
+    </div>
+
+    <div
+      v-if="proyectoEnEdicion"
+      class="modal-backdrop"
+      @click.self="cerrarEdicionProyecto"
+    >
+      <section
+        class="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-project-title"
+      >
+        <h3 id="edit-project-title" class="modal-title">Editar proyecto</h3>
+        <p v-if="mensajeError" class="project-form-error" role="alert">
+          {{ mensajeError }}
+        </p>
+        <form class="member-form" @submit.prevent="guardarEdicionProyecto">
+          <div class="field-group">
+            <label for="edit-project-name">Nombre</label>
+            <input
+              id="edit-project-name"
+              v-model.trim="formEdicionProyecto.nombre"
+              type="text"
+              maxlength="150"
+              required
+            >
+          </div>
+          <div class="field-group">
+            <label for="edit-project-description">Descripción</label>
+            <input
+              id="edit-project-description"
+              v-model="formEdicionProyecto.descripcion"
+              type="text"
+              maxlength="1000"
+            >
+          </div>
+          <div class="field-group">
+            <label for="edit-project-course">Curso</label>
+            <select id="edit-project-course" v-model="formEdicionProyecto.idCurso" required>
+              <option value="" disabled>Selecciona un curso</option>
+              <option v-for="curso in cursosProyecto" :key="curso.id" :value="curso.id">
+                {{ curso.nombre }} · {{ curso.semestre }}
+              </option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="edit-project-phase">Fase actual</label>
+            <select
+              id="edit-project-phase"
+              v-model="formEdicionProyecto.faseActual"
+              required
+            >
+              <option v-for="fase in FASES_PROYECTO" :key="fase" :value="fase">
+                {{ fase }}
+              </option>
+            </select>
+          </div>
+          <div class="form-buttons">
+            <button
+              type="button"
+              class="btn-discard"
+              :disabled="guardandoEdicionProyecto"
+              @click="cerrarEdicionProyecto"
+            >
+              Cancelar
+            </button>
+            <button type="submit" class="btn-submit" :disabled="guardandoEdicionProyecto">
+              {{ guardandoEdicionProyecto ? 'Guardando...' : 'Guardar cambios' }}
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
 
     <div
@@ -943,6 +1217,53 @@ const getRolBadgeClass = (rol: string) => {
   transition: border-color 0.15s;
 }
 
+.link-button {
+  border: 0;
+  background: transparent;
+  color: #0d9488;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.role-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.field-group .role-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.role-checkbox input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: #008779;
+}
+
+.role-checkbox span {
+  line-height: 1.35;
+}
+
 .field-group input:focus,
 .field-group select:focus {
   border-color: #0d9488;
@@ -1057,5 +1378,6 @@ const getRolBadgeClass = (rol: string) => {
   .bottom-admin-grid {
     grid-template-columns: 1fr;
   }
+
 }
 </style>

@@ -5,6 +5,18 @@ export interface UsuarioDashboard {
   esAdministrador: boolean
 }
 
+export const FASES_PROYECTO = [
+  'Definición',
+  'Especificación',
+  'Diseño',
+  'Construcción',
+  'Pruebas',
+  'Despliegue',
+  'Cierre',
+] as const
+
+export type FaseProyecto = (typeof FASES_PROYECTO)[number]
+
 export interface ProyectoItem {
   id: string | number
   nombre: string
@@ -12,11 +24,18 @@ export interface ProyectoItem {
   lider: string | null
   miembrosCount?: number
   totalIntegrantes?: number
-  faseActual?: string
+  faseActual: FaseProyecto
   estado?: string
   miRol?: string | null
   miPermiso?: string | null
+  curso?: CursoProyectoItem | null
   integrantes?: IntegranteItem[]
+}
+
+export interface CursoProyectoItem {
+  id: string
+  nombre: string
+  semestre: string
 }
 
 export interface UsuarioAsignable {
@@ -36,11 +55,14 @@ export interface ProyectoCreado {
   id: string
   nombre: string
   descripcion: string | null
+  faseActual: FaseProyecto
 }
 
 export interface IntegranteItem {
   id: string | number
+  usuarioId: string
   nombre: string
+  roles: { id: string; nombre: string }[]
   rolAsignado: string
   permiso: string
 }
@@ -51,11 +73,9 @@ export interface DashboardResponse {
     totalProyectos?: number
     proyectosActivos?: number
     totalUsuarios: number | null
-    alertasInconsistencias: number | null
     tareasAsignadas: number | null
   }
   proyectos: ProyectoItem[]
-  alarmas?: AlarmaItem[]
 }
 
 export async function getDashboardData(): Promise<DashboardResponse> {
@@ -90,11 +110,32 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 export function crearProyectoApi(datos: {
   nombre: string
   descripcion?: string
+  idCurso: string
+  faseActual: FaseProyecto
 }): Promise<ProyectoCreado> {
   return request<ProyectoCreado>('/api/proyectos', {
     method: 'POST',
     body: JSON.stringify(datos),
   })
+}
+
+export function actualizarProyectoApi(
+  id: string | number,
+  datos: { nombre: string; descripcion: string | null; idCurso: string; faseActual: FaseProyecto },
+): Promise<ProyectoCreado> {
+  return request<ProyectoCreado>(`/api/proyectos/${encodeURIComponent(String(id))}`, {
+    method: 'PUT',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function avanzarFaseProyectoApi(
+  id: string | number,
+): Promise<{ id: string; faseActual: FaseProyecto }> {
+  return request<{ id: string; faseActual: FaseProyecto }>(
+    `/api/proyectos/${encodeURIComponent(String(id))}/fase/avanzar`,
+    { method: 'POST' },
+  )
 }
 
 export function listarUsuariosProyectoApi(): Promise<UsuarioAsignable[]> {
@@ -105,64 +146,42 @@ export function listarRolesProyectoApi(): Promise<RolProyectoItem[]> {
   return request<RolProyectoItem[]>('/api/proyectos/roles')
 }
 
+export function listarCursosProyectoApi(): Promise<CursoProyectoItem[]> {
+  return request<CursoProyectoItem[]>('/api/usuarios/cursos')
+}
+
 export function eliminarProyectoApi(id: string | number): Promise<void> {
   return request<void>(`/api/proyectos/${encodeURIComponent(String(id))}`, {
     method: 'DELETE',
   })
 }
 
-export type TipoAlarma = 'SIN_INTEGRANTES' | 'SIN_JEFE' | 'SIN_EDITOR'
-
-export interface AlarmaItem {
-  id: string
-  tipo: TipoAlarma
-  mensaje: string
-  idProyecto: string
-  nombreProyecto: string
-}
-
 export function registrarIntegranteApi(datos: {
   proyectoId: string | number
-  idUsuario?: string
-  idsRoles?: string[]
-  rol?: string
+  idUsuario: string
+  idsRoles: string[]
   permiso?: 'LECTURA' | 'EDITOR' | 'COMENTARIO'
-  nombreCompleto?: string
 }): Promise<unknown> {
-  return (async () => {
-    let idUsuario = datos.idUsuario
-    let idsRoles = datos.idsRoles
+  return request(`/api/proyectos/${encodeURIComponent(String(datos.proyectoId))}/integrantes`, {
+    method: 'POST',
+    body: JSON.stringify({
+      idUsuario: datos.idUsuario,
+      idsRoles: datos.idsRoles,
+      permiso: datos.permiso ?? 'LECTURA',
+    }),
+  })
+}
 
-    if (!idUsuario && datos.nombreCompleto) {
-      const usuarios = await request<Array<{ id: string; nombre: string }>>('/api/usuarios')
-      const nombreBuscado = datos.nombreCompleto.trim().toLocaleLowerCase()
-      idUsuario = usuarios.find(
-        (usuario) => usuario.nombre.trim().toLocaleLowerCase() === nombreBuscado,
-      )?.id
-    }
-
-    if (!idsRoles?.length && datos.rol) {
-      const roles = await request<Array<{ id: string; nombre: string }>>('/api/proyectos/roles')
-      const rolBuscado = datos.rol.trim().toLocaleLowerCase()
-      idsRoles = roles
-        .filter((rol) => rol.nombre.trim().toLocaleLowerCase() === rolBuscado)
-        .map((rol) => rol.id)
-    }
-
-    if (!idUsuario || !idsRoles?.length) {
-      throw new Error('El usuario o el rol seleccionado no existe en el sistema.')
-    }
-
-    const permiso = datos.permiso === 'EDITOR'
-      ? 'EDITOR'
-      : datos.permiso === 'COMENTARIO'
-        ? 'COMENTARIO'
-        : 'LECTURA'
-
-    return request(`/api/proyectos/${encodeURIComponent(String(datos.proyectoId))}/integrantes`, {
-      method: 'POST',
-      body: JSON.stringify({ idUsuario, idsRoles, permiso }),
-    })
-  })()
-
+export function actualizarIntegranteApi(
+  idProyecto: string | number,
+  idParticipacion: string | number,
+  datos: { idsRoles: string[]; permiso: 'LECTURA' | 'EDITOR' | 'COMENTARIO' },
+): Promise<unknown> {
+  return request(
+    `/api/proyectos/${encodeURIComponent(String(idProyecto))}/integrantes/${encodeURIComponent(String(idParticipacion))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(datos),
+    },
+  )
 }

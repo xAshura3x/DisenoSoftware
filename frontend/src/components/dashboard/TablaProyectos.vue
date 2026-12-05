@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import type { ProyectoItem } from '@/services/dashboard'
+import { FASES_PROYECTO, type ProyectoItem } from '@/services/dashboard'
 
 const props = defineProps<{
   proyectos: ProyectoItem[]
   esAdministrador: boolean
+  faseActualizandoId?: string | number | null
 }>()
 
 const emit = defineEmits<{
@@ -12,6 +13,7 @@ const emit = defineEmits<{
   (e: 'editar-proyecto', proyecto: ProyectoItem): void
   (e: 'eliminar-proyecto', id: number | string): void
   (e: 'seleccionar-proyecto', id: number | string): void
+  (e: 'avanzar-fase', id: number | string): void
 }>()
 
 const busqueda = ref('')
@@ -40,6 +42,11 @@ const getEstadoClass = (estado?: string) => {
     default: return 'pill-gray'
   }
 }
+
+const puedeAvanzarFase = (proyecto: ProyectoItem) =>
+  proyecto.miPermiso === 'EDITOR' &&
+  (proyecto.miRol ?? '').split(',').some((rol) => rol.trim() === 'Jefe de proyecto') &&
+  FASES_PROYECTO.indexOf(proyecto.faseActual) < FASES_PROYECTO.length - 1
 </script>
 
 <template>
@@ -122,6 +129,8 @@ const getEstadoClass = (estado?: string) => {
           <tr>
             <th>Nombre del Proyecto</th>
             <th>Fase Actual</th>
+            <th>Curso</th>
+            <th v-if="!esAdministrador">Mis roles</th>
             <th>Líder de Proyecto</th>
             <th>Estado</th>
             <th v-if="esAdministrador" class="text-right">Acciones</th>
@@ -151,7 +160,26 @@ const getEstadoClass = (estado?: string) => {
               </RouterLink>
             </td>
 
-            <td class="col-muted">{{ prj.faseActual || 'Sin definir' }}</td>
+            <td class="col-muted" @click.stop>
+              <div class="phase-cell">
+                <span>{{ prj.faseActual }}</span>
+                <button
+                  v-if="!esAdministrador && puedeAvanzarFase(prj)"
+                  type="button"
+                  class="phase-advance-btn"
+                  :disabled="String(faseActualizandoId) === String(prj.id)"
+                  @click="emit('avanzar-fase', prj.id)"
+                >
+                  {{
+                    String(faseActualizandoId) === String(prj.id)
+                      ? 'Actualizando...'
+                      : 'Avanzar fase'
+                  }}
+                </button>
+              </div>
+            </td>
+            <td class="col-muted">{{ prj.curso?.nombre || 'Sin curso asignado' }}</td>
+            <td v-if="!esAdministrador" class="col-muted">{{ prj.miRol || 'Sin roles asignados' }}</td>
             <td class="col-muted">{{ prj.lider || 'Sin líder asignado' }}</td>
 
             <td>
@@ -391,6 +419,33 @@ const getEstadoClass = (estado?: string) => {
 
 .col-muted {
   color: #64748b;
+}
+
+.phase-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.phase-advance-btn {
+  border: 1px solid #99f6e4;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #f0fdfa;
+  color: #0f766e;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.phase-advance-btn:hover {
+  background: #ccfbf1;
+}
+
+.phase-advance-btn:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .role-tag {

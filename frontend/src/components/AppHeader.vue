@@ -38,7 +38,11 @@ async function cerrarSesion(): Promise<void> {
 <template>
   <header class="vibedocs-header">
     <div class="brand-container">
-      <RouterLink to="/dashboard" class="logo" aria-label="Ir al dashboard">
+      <RouterLink
+        :to="role === 'Administrador' ? '/dashboard' : '/proyectos'"
+        class="logo"
+        :aria-label="role === 'Administrador' ? 'Ir al dashboard' : 'Ir a mis proyectos'"
+      >
         <svg class="logo-icon" viewBox="0 0 66 48" fill="none" xmlns="http://www.w3.org/2000/svg">
           <rect x="0" y="13" width="10" height="22" rx="5" fill="#1E463E" />
           <rect x="14" y="2" width="10" height="44" rx="5" fill="#089184" />

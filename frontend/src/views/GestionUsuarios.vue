@@ -10,7 +10,14 @@ interface UsuarioItem {
   esAdministrador: boolean
 }
 
+interface CursoItem {
+  id: string
+  nombre: string
+  semestre: string
+}
+
 const usuarios = ref<UsuarioItem[]>([])
+const cursos = ref<CursoItem[]>([])
 const cargando = ref(true)
 const guardando = ref(false)
 const error = ref('')
@@ -27,6 +34,7 @@ const form = reactive({
   nombre: '',
   correo: '',
   contrasena: '',
+  idsCursos: [] as string[],
 })
 
 const usuariosFiltrados = computed(() => {
@@ -66,7 +74,12 @@ async function cargarUsuarios(): Promise<void> {
   cargando.value = true
   error.value = ''
   try {
-    usuarios.value = await request<UsuarioItem[]>('/api/usuarios')
+    const [listaUsuarios, listaCursos] = await Promise.all([
+      request<UsuarioItem[]>('/api/usuarios'),
+      request<CursoItem[]>('/api/usuarios/cursos'),
+    ])
+    usuarios.value = listaUsuarios
+    cursos.value = listaCursos
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : 'No se pudieron cargar los usuarios.'
   } finally {
@@ -78,6 +91,7 @@ function limpiarFormulario(): void {
   form.nombre = ''
   form.correo = ''
   form.contrasena = ''
+  form.idsCursos = []
   erroresFormulario.nombre = ''
   erroresFormulario.correo = ''
   erroresFormulario.contrasena = ''
@@ -133,6 +147,7 @@ async function crearUsuario(): Promise<void> {
         nombre: form.nombre.trim(),
         correo: form.correo.trim(),
         contrasena: form.contrasena,
+        idsCursos: form.idsCursos,
       }),
     })
     exito.value = 'El usuario fue creado correctamente.'
@@ -260,6 +275,18 @@ onMounted(() => {
               {{ erroresFormulario.contrasena }}
             </span>
           </label>
+          <fieldset class="course-fieldset">
+            <legend>Cursos a los que pertenece</legend>
+            <p v-if="cursos.length === 0" class="course-empty">
+              No hay cursos disponibles. Ejecuta el seed del backend para cargarlos.
+            </p>
+            <div v-else class="course-options">
+              <label v-for="curso in cursos" :key="curso.id" class="course-checkbox">
+                <input v-model="form.idsCursos" type="checkbox" :value="curso.id">
+                <span>{{ curso.nombre }} <small>Semestres: {{ curso.semestre }}</small></span>
+              </label>
+            </div>
+          </fieldset>
           <div class="modal-actions">
             <button type="button" class="secondary-button" @click="mostrarFormulario = false">
               Cancelar
@@ -364,6 +391,52 @@ h2 {
   color: #334155;
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.course-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.course-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  align-items: start;
+  gap: 12px 16px;
+}
+
+.course-fieldset legend {
+  padding: 0 6px;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.user-form label.course-checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.course-checkbox input {
+  accent-color: #008779;
+}
+
+.course-checkbox small {
+  color: #64748b;
+  font-weight: 400;
+}
+
+.course-empty {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.78rem;
 }
 
 .user-form input {

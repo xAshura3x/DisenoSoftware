@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppSidebar from '@/components/AppSidebar.vue'
+import AccionesElemento from '@/components/AccionesElemento.vue'
+import IconoAlarmaElemento from '@/components/IconoAlarmaElemento.vue'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import { useAuthStore } from '@/stores/auth.store'
 import {
@@ -12,11 +14,15 @@ import {
   type CasoPruebaItem,
   type EstadoCasoPrueba,
   type EstadoRequisito,
+  type HitoItem,
   type ModuloItem,
+  type PermisoElemento,
   type PrioridadRequisito,
   type RequisitoItem,
+  type RequisitoUsuarioItem,
   type TipoElemento,
   type TipoRequisito,
+  type TipoUsuarioItem,
 } from '@/services/elementos'
 
 const route = useRoute()
@@ -31,9 +37,20 @@ const mensajeExito = ref('')
 
 const nombreProyecto = ref('')
 const puedeEditar = ref(false)
+const permisos = ref<Record<TipoElemento, PermisoElemento>>({
+  requisitos: { crear: false, editar: false, eliminar: false, camposEditables: [] },
+  'requisitos-usuario': { crear: false, editar: false, eliminar: false, camposEditables: [] },
+  modulos: { crear: false, editar: false, eliminar: false, camposEditables: [] },
+  'casos-prueba': { crear: false, editar: false, eliminar: false, camposEditables: [] },
+  hitos: { crear: false, editar: false, eliminar: false, camposEditables: [] },
+  'tipos-usuario': { crear: false, editar: false, eliminar: false, camposEditables: [] },
+})
 const requisitos = ref<RequisitoItem[]>([])
+const requisitosUsuario = ref<RequisitoUsuarioItem[]>([])
 const modulos = ref<ModuloItem[]>([])
 const casosPrueba = ref<CasoPruebaItem[]>([])
+const hitos = ref<HitoItem[]>([])
+const tiposUsuario = ref<TipoUsuarioItem[]>([])
 
 const pestana = ref<TipoElemento>('requisitos')
 const busqueda = ref('')
@@ -41,9 +58,12 @@ const filtroPrioridad = ref<'TODAS' | PrioridadRequisito>('TODAS')
 const seleccionadoId = ref<string | null>(null)
 
 const pestanas: { tipo: TipoElemento; titulo: string }[] = [
-  { tipo: 'requisitos', titulo: 'Requisitos' },
+  { tipo: 'requisitos', titulo: 'Requisitos de software' },
+  { tipo: 'requisitos-usuario', titulo: 'Requisitos de usuario' },
   { tipo: 'modulos', titulo: 'Módulos' },
   { tipo: 'casos-prueba', titulo: 'Casos de Prueba' },
+  { tipo: 'hitos', titulo: 'Hitos' },
+  { tipo: 'tipos-usuario', titulo: 'Tipos de Usuario' },
 ]
 
 const etiquetas: Record<string, string> = {
@@ -55,9 +75,12 @@ const etiquetas: Record<string, string> = {
   BORRADOR: 'Borrador',
   EN_REVISION: 'En revisión',
   APROBADO: 'Aprobado',
+  EN_PROGRESO: 'En progreso',
+  COMPLETADO: 'Completado',
   PENDIENTE: 'Pendiente',
   EXITOSO: 'Exitoso',
   FALLIDO: 'Fallido',
+  ACTIVO: 'Activo',
 }
 const etiqueta = (valor: string) => etiquetas[valor] ?? valor
 
@@ -71,7 +94,10 @@ const clasePill = (valor: string) => {
       return 'pill-yellow'
     case 'APROBADO':
     case 'EXITOSO':
+    case 'COMPLETADO':
       return 'pill-green'
+    case 'EN_PROGRESO':
+      return 'pill-yellow'
     default:
       return 'pill-gray'
   }
@@ -92,20 +118,55 @@ const requisitosFiltrados = computed(() =>
 const modulosFiltrados = computed(() =>
   modulos.value.filter((m) => coincide(m.codigo, m.nombre, m.descripcion)),
 )
+const requisitosUsuarioFiltrados = computed(() =>
+  requisitosUsuario.value.filter((r) =>
+    coincide(
+      r.codigo,
+      r.nombre,
+      r.descripcion,
+      r.hito?.nombre,
+      ...r.tiposUsuario.map((tipo) => tipo.nombre),
+    ),
+  ),
+)
 const casosFiltrados = computed(() =>
   casosPrueba.value.filter((c) => coincide(c.codigo, c.nombre, c.descripcion, c.requisito?.nombre)),
+)
+const hitosFiltrados = computed(() =>
+  hitos.value.filter((h) => coincide(h.codigo, h.nombre, h.descripcion, h.estado)),
+)
+const tiposUsuarioFiltrados = computed(() =>
+  tiposUsuario.value.filter((tipo) =>
+    coincide(tipo.codigo, tipo.nombre, tipo.descripcion, tipo.muestraUsuarios),
+  ),
 )
 
 const cantidades = computed<Record<TipoElemento, number>>(() => ({
   requisitos: requisitos.value.length,
+  'requisitos-usuario': requisitosUsuario.value.length,
   modulos: modulos.value.length,
   'casos-prueba': casosPrueba.value.length,
+  hitos: hitos.value.length,
+  'tipos-usuario': tiposUsuario.value.length,
 }))
 
+const puedeCrear = (tipo: TipoElemento) => permisos.value[tipo].crear
+const puedeEditarTipo = (tipo: TipoElemento) => permisos.value[tipo].editar
+const puedeEliminar = (tipo: TipoElemento) => permisos.value[tipo].eliminar
+const puedeAccionar = (tipo: TipoElemento) => puedeEditarTipo(tipo) || puedeEliminar(tipo)
+const campoEditable = (campo: string) => {
+  if (!editandoId.value) return true
+  const campos = permisos.value[pestana.value].camposEditables
+  return campos === null || campos.includes(campo)
+}
+
 const nombreElemento: Record<TipoElemento, string> = {
-  requisitos: 'Requisito',
+  requisitos: 'Requisito de software',
+  'requisitos-usuario': 'Requisito de usuario',
   modulos: 'Módulo',
   'casos-prueba': 'Caso de prueba',
+  hitos: 'Hito',
+  'tipos-usuario': 'Tipo de usuario',
 }
 
 // ---------- Panel de asociación ----------
@@ -118,6 +179,21 @@ const requisitoSel = computed(() =>
 const moduloSel = computed(() =>
   pestana.value === 'modulos'
     ? (modulos.value.find((m) => m.id === seleccionadoId.value) ?? null)
+    : null,
+)
+const hitoSel = computed(() =>
+  pestana.value === 'hitos'
+    ? (hitos.value.find((h) => h.id === seleccionadoId.value) ?? null)
+    : null,
+)
+const tipoUsuarioSel = computed(() =>
+  pestana.value === 'tipos-usuario'
+    ? (tiposUsuario.value.find((t) => t.id === seleccionadoId.value) ?? null)
+    : null,
+)
+const requisitoUsuarioSel = computed(() =>
+  pestana.value === 'requisitos-usuario'
+    ? (requisitosUsuario.value.find((r) => r.id === seleccionadoId.value) ?? null)
     : null,
 )
 const casoSel = computed(() =>
@@ -134,12 +210,35 @@ const casosDelRequisito = computed(() =>
 const requisitosDelModulo = computed(() =>
   moduloSel.value ? requisitos.value.filter((r) => r.modulo?.id === moduloSel.value?.id) : [],
 )
+const requisitosDelHito = computed(() =>
+  hitoSel.value ? requisitos.value.filter((r) => r.hito?.id === hitoSel.value?.id) : [],
+)
+const requisitosUsuarioDelHito = computed(() =>
+  hitoSel.value ? requisitosUsuario.value.filter((r) => r.hito?.id === hitoSel.value?.id) : [],
+)
+const requisitosUsuarioDelTipo = computed(() =>
+  tipoUsuarioSel.value
+    ? requisitosUsuario.value.filter((r) =>
+        r.tiposUsuario.some((tipo) => tipo.id === tipoUsuarioSel.value?.id),
+      )
+    : [],
+)
 const requisitoCompletoDelCaso = computed(() =>
   casoSel.value?.requisito
     ? (requisitos.value.find((r) => r.id === casoSel.value?.requisito?.id) ?? null)
     : null,
 )
-const hayPanel = computed(() => !!(requisitoSel.value || moduloSel.value || casoSel.value))
+const hayPanel = computed(
+  () =>
+    !!(
+      requisitoSel.value ||
+      requisitoUsuarioSel.value ||
+      moduloSel.value ||
+      casoSel.value ||
+      hitoSel.value ||
+      tipoUsuarioSel.value
+    ),
+)
 
 const cambiarPestana = (tipo: TipoElemento) => {
   pestana.value = tipo
@@ -156,9 +255,13 @@ async function cargarDatos(): Promise<void> {
     const datos = await obtenerElementosApi(idProyecto.value)
     nombreProyecto.value = datos.proyecto.nombre
     puedeEditar.value = datos.puedeEditar
+    permisos.value = datos.permisos
     requisitos.value = datos.requisitos
+    requisitosUsuario.value = datos.requisitosUsuario
     modulos.value = datos.modulos
     casosPrueba.value = datos.casosPrueba
+    hitos.value = datos.hitos
+    tiposUsuario.value = datos.tiposUsuario
   } catch (error) {
     mensajeError.value =
       error instanceof Error ? error.message : 'No se pudieron cargar los elementos del proyecto.'
@@ -171,9 +274,13 @@ async function recargarSinParpadeo(): Promise<void> {
   try {
     const datos = await obtenerElementosApi(idProyecto.value)
     puedeEditar.value = datos.puedeEditar
+    permisos.value = datos.permisos
     requisitos.value = datos.requisitos
+    requisitosUsuario.value = datos.requisitosUsuario
     modulos.value = datos.modulos
     casosPrueba.value = datos.casosPrueba
+    hitos.value = datos.hitos
+    tiposUsuario.value = datos.tiposUsuario
   } catch (error) {
     mensajeError.value =
       error instanceof Error ? error.message : 'No se pudo actualizar la información.'
@@ -199,21 +306,48 @@ const form = reactive({
   prioridad: 'MEDIA' as PrioridadRequisito,
   estado: 'BORRADOR' as EstadoRequisito,
   idModulo: '',
+  idHito: '',
+  idTiposUsuario: [] as string[],
+  fuente: '',
+  costo: 0,
+  estabilidad: '',
   resultadoEsperado: '',
+  resultadoAceptable: '',
+  resultadoOptimo: '',
   estadoCaso: 'PENDIENTE' as EstadoCasoPrueba,
   idRequisito: '',
+  idTiposUsuarioCaso: [] as string[],
+  fechaInicio: '',
+  fechaFin: '',
+  estadoHito: 'Activo',
+  cantidadTipoUsuario: 0,
+  muestraUsuarios: '',
 })
 
 function reiniciarFormulario(): void {
+  const hoy = new Date().toISOString().slice(0, 10)
   form.nombre = ''
   form.descripcion = ''
   form.tipo = 'FUNCIONAL'
   form.prioridad = 'MEDIA'
   form.estado = 'BORRADOR'
   form.idModulo = ''
+  form.idHito = ''
+  form.idTiposUsuario = []
+  form.fuente = ''
+  form.costo = 0
+  form.estabilidad = ''
   form.resultadoEsperado = ''
+  form.resultadoAceptable = ''
+  form.resultadoOptimo = ''
   form.estadoCaso = 'PENDIENTE'
   form.idRequisito = ''
+  form.idTiposUsuarioCaso = []
+  form.fechaInicio = hoy
+  form.fechaFin = hoy
+  form.estadoHito = 'Activo'
+  form.cantidadTipoUsuario = 0
+  form.muestraUsuarios = ''
 }
 
 function abrirCrear(): void {
@@ -223,7 +357,15 @@ function abrirCrear(): void {
   mostrarModal.value = true
 }
 
-function abrirEditar(item: RequisitoItem | ModuloItem | CasoPruebaItem): void {
+function abrirEditar(
+  item:
+    | RequisitoItem
+    | RequisitoUsuarioItem
+    | ModuloItem
+    | CasoPruebaItem
+    | HitoItem
+    | TipoUsuarioItem,
+): void {
   reiniciarFormulario()
   editandoId.value = item.id
   form.nombre = item.nombre
@@ -234,11 +376,34 @@ function abrirEditar(item: RequisitoItem | ModuloItem | CasoPruebaItem): void {
     form.prioridad = r.prioridad
     form.estado = r.estado
     form.idModulo = r.modulo?.id ?? ''
+    form.idHito = r.hito?.id ?? ''
+  } else if (pestana.value === 'requisitos-usuario') {
+    const r = item as RequisitoUsuarioItem
+    form.tipo = r.tipo as TipoRequisito
+    form.prioridad = r.prioridad as PrioridadRequisito
+    form.estado = r.estado as EstadoRequisito
+    form.fuente = r.fuente
+    form.costo = r.costo
+    form.estabilidad = r.estabilidad
+    form.idHito = r.hito?.id ?? ''
+    form.idTiposUsuario = r.tiposUsuario.map((tipo) => tipo.id)
   } else if (pestana.value === 'casos-prueba') {
     const c = item as CasoPruebaItem
     form.resultadoEsperado = c.resultadoEsperado ?? ''
+    form.resultadoAceptable = c.resultadoAceptable
+    form.resultadoOptimo = c.resultadoOptimo
     form.estadoCaso = c.estado
     form.idRequisito = c.requisito?.id ?? ''
+    form.idTiposUsuarioCaso = c.tiposUsuario.map((tipo) => tipo.id)
+  } else if (pestana.value === 'hitos') {
+    const h = item as HitoItem
+    form.fechaInicio = h.fechaInicio
+    form.fechaFin = h.fechaFin
+    form.estadoHito = h.estado
+  } else if (pestana.value === 'tipos-usuario') {
+    const tipo = item as TipoUsuarioItem
+    form.cantidadTipoUsuario = tipo.cantidad
+    form.muestraUsuarios = tipo.muestraUsuarios
   }
   mensajeError.value = ''
   mostrarModal.value = true
@@ -253,14 +418,46 @@ function construirPayload(): Record<string, unknown> {
       prioridad: form.prioridad,
       estado: form.estado,
       idModulo: form.idModulo || null,
+      idHito: form.idHito || null,
+    }
+  }
+  if (pestana.value === 'requisitos-usuario') {
+    return {
+      ...base,
+      tipo: form.tipo,
+      prioridad: form.prioridad,
+      estado: form.estado,
+      fuente: form.fuente.trim() || 'Manual',
+      costo: Number(form.costo),
+      estabilidad: form.estabilidad.trim() || 'Sin definir',
+      idHito: form.idHito || null,
+      idTiposUsuario: form.idTiposUsuario,
     }
   }
   if (pestana.value === 'casos-prueba') {
     return {
       ...base,
       resultadoEsperado: form.resultadoEsperado.trim() || null,
+      resultadoAceptable: form.resultadoAceptable.trim(),
+      resultadoOptimo: form.resultadoOptimo.trim(),
       estado: form.estadoCaso,
       idRequisito: form.idRequisito || null,
+      idTiposUsuario: form.idTiposUsuarioCaso,
+    }
+  }
+  if (pestana.value === 'hitos') {
+    return {
+      ...base,
+      fechaInicio: form.fechaInicio,
+      fechaFin: form.fechaFin,
+      estado: form.estadoHito.trim(),
+    }
+  }
+  if (pestana.value === 'tipos-usuario') {
+    return {
+      ...base,
+      cantidad: Number(form.cantidadTipoUsuario),
+      muestraUsuarios: form.muestraUsuarios.trim(),
     }
   }
   return base
@@ -273,11 +470,21 @@ async function guardarElemento(): Promise<void> {
   mensajeExito.value = ''
   const tipo = pestana.value
   try {
+    if (editandoId.value ? !puedeEditarTipo(tipo) : !puedeCrear(tipo)) {
+      throw new Error('Tu rol o permiso no permite modificar este elemento.')
+    }
+    let payload = construirPayload()
+    const camposEditables = permisos.value[tipo].camposEditables
+    if (editandoId.value && camposEditables !== null) {
+      payload = Object.fromEntries(
+        Object.entries(payload).filter(([campo]) => camposEditables.includes(campo)),
+      )
+    }
     if (editandoId.value) {
-      await actualizarElementoApi(idProyecto.value, tipo, editandoId.value, construirPayload())
+      await actualizarElementoApi(idProyecto.value, tipo, editandoId.value, payload)
       mensajeExito.value = `${nombreElemento[tipo]} actualizado correctamente.`
     } else {
-      await crearElementoApi(idProyecto.value, tipo, construirPayload())
+      await crearElementoApi(idProyecto.value, tipo, payload)
       mensajeExito.value = `${nombreElemento[tipo]} creado correctamente.`
     }
     mostrarModal.value = false
@@ -290,14 +497,30 @@ async function guardarElemento(): Promise<void> {
   }
 }
 
-async function eliminarElemento(item: RequisitoItem | ModuloItem | CasoPruebaItem): Promise<void> {
+async function eliminarElemento(
+  item:
+    | RequisitoItem
+    | RequisitoUsuarioItem
+    | ModuloItem
+    | CasoPruebaItem
+    | HitoItem
+    | TipoUsuarioItem,
+): Promise<void> {
   const tipo = pestana.value
+  if (!puedeEliminar(tipo)) {
+    mensajeError.value = 'Tu rol o permiso no permite eliminar este elemento.'
+    return
+  }
   const aviso =
     tipo === 'modulos'
-      ? 'Sus requisitos quedarán sin módulo.'
+    ? 'Sus requisitos de software quedarán sin módulo.'
       : tipo === 'requisitos'
-        ? 'Sus casos de prueba quedarán sin requisito.'
-        : ''
+      ? 'Sus casos de prueba quedarán sin requisito de software.'
+        : tipo === 'hitos'
+        ? 'Los requisitos de software vinculados quedarán sin hito.'
+          : tipo === 'tipos-usuario'
+          ? 'Se eliminarán sus asociaciones con requisitos de usuario y casos de prueba.'
+            : ''
   if (!window.confirm(`¿Eliminar ${item.codigo} · ${item.nombre}? ${aviso}`.trim())) return
 
   mensajeError.value = ''
@@ -327,7 +550,9 @@ const tituloModal = computed(
     {{ mensajeError }}
     <div class="error-actions">
       <button type="button" @click="cargarDatos">Reintentar</button>
-      <RouterLink to="/dashboard">Volver al dashboard</RouterLink>
+      <RouterLink :to="esAdministrador ? '/dashboard' : '/proyectos'">
+        {{ esAdministrador ? 'Volver al dashboard' : 'Volver a proyectos' }}
+      </RouterLink>
     </div>
   </div>
 
@@ -345,17 +570,21 @@ const tituloModal = computed(
       </div>
 
       <nav class="breadcrumb" aria-label="Ubicación">
-        <RouterLink to="/dashboard">Proyectos</RouterLink>
+        <RouterLink :to="esAdministrador ? '/dashboard' : '/proyectos'">
+          {{ esAdministrador ? 'Dashboard' : 'Proyectos' }}
+        </RouterLink>
         <span>›</span>
-        <span>{{ nombreProyecto }}</span>
-        <span>›</span>
-        <strong>Elementos</strong>
+        <strong>{{ nombreProyecto }}</strong>
+        <template v-if="!esAdministrador">
+          <span>›</span>
+          <strong>Elementos</strong>
+        </template>
       </nav>
 
       <header>
         <h1 class="page-title">Elementos del Proyecto: {{ nombreProyecto }}</h1>
         <p class="page-subtitle">
-          Especifique los requisitos, configure módulos y registre los casos de prueba.
+          Administre requisitos de software y de usuario, módulos, hitos, tipos de usuario y casos de prueba.
           <template v-if="!puedeEditar">Tienes acceso de solo lectura.</template>
         </p>
       </header>
@@ -390,7 +619,7 @@ const tituloModal = computed(
               <option value="MEDIA">Prioridad: Media</option>
               <option value="BAJA">Prioridad: Baja</option>
             </select>
-            <button v-if="puedeEditar" type="button" class="btn-primary" @click="abrirCrear">
+            <button v-if="puedeCrear(pestana)" type="button" class="btn-primary" @click="abrirCrear">
               + Nuevo {{ nombreElemento[pestana].toLowerCase() }}
             </button>
           </div>
@@ -398,18 +627,18 @@ const tituloModal = computed(
           <!-- Requisitos -->
           <template v-if="pestana === 'requisitos'">
             <p v-if="requisitosFiltrados.length === 0" class="empty-box">
-              {{ requisitos.length === 0 ? 'Aún no hay requisitos en este proyecto.' : 'Ningún requisito coincide con el filtro.' }}
+              {{ requisitos.length === 0 ? 'Aún no hay requisitos de software en este proyecto.' : 'Ningún requisito de software coincide con el filtro.' }}
             </p>
             <div v-else class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>ID</th>
-                    <th>Requisito</th>
+                    <th>Requisito de software</th>
                     <th>Prioridad</th>
                     <th>Módulo asociado</th>
                     <th>Estado</th>
-                    <th v-if="puedeEditar" class="text-right">Acciones</th>
+                    <th v-if="puedeAccionar('requisitos')" class="text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -423,13 +652,71 @@ const tituloModal = computed(
                     <td>
                       <div class="col-title">{{ r.nombre }}</div>
                       <div class="col-sub">{{ etiqueta(r.tipo) }}</div>
+                      <div v-if="r.descripcion || r.alarmas.length > 0" class="element-description-alert">
+                        <span class="col-sub">{{ r.descripcion || 'Sin descripción' }}</span>
+                        <IconoAlarmaElemento :alarmas="r.alarmas" />
+                      </div>
                     </td>
                     <td><span :class="['pill', clasePill(r.prioridad)]">{{ etiqueta(r.prioridad) }}</span></td>
                     <td class="col-muted">{{ r.modulo ? r.modulo.nombre : 'Sin módulo' }}</td>
                     <td><span :class="['pill', clasePill(r.estado)]">{{ etiqueta(r.estado) }}</span></td>
-                    <td v-if="puedeEditar" class="col-actions" @click.stop>
-                      <button type="button" class="link-btn" @click="abrirEditar(r)">Editar</button>
-                      <button type="button" class="link-btn danger" @click="eliminarElemento(r)">Eliminar</button>
+                    <td v-if="puedeAccionar('requisitos')" class="col-actions" @click.stop>
+                      <AccionesElemento
+                        :puede-editar="puedeEditarTipo('requisitos')"
+                        :puede-eliminar="puedeEliminar('requisitos')"
+                        nombre="requisito de software"
+                        @editar="abrirEditar(r)"
+                        @eliminar="eliminarElemento(r)"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+
+          <!-- Requisitos de usuario -->
+          <template v-else-if="pestana === 'requisitos-usuario'">
+            <p v-if="requisitosUsuarioFiltrados.length === 0" class="empty-box">
+              {{ requisitosUsuario.length === 0 ? 'Aún no hay requisitos de usuario en este proyecto.' : 'Ningún requisito de usuario coincide con el filtro.' }}
+            </p>
+            <div v-else class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Requisito de usuario</th>
+                    <th>Tipos de usuario</th>
+                    <th>Hito</th>
+                    <th>Prioridad</th>
+                    <th v-if="puedeAccionar('requisitos-usuario')" class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="r in requisitosUsuarioFiltrados"
+                    :key="r.id"
+                    :class="{ selected: r.id === seleccionadoId }"
+                    @click="seleccionadoId = r.id"
+                  >
+                    <td class="col-code">{{ r.codigo }}</td>
+                    <td>
+                      <div class="col-title">{{ r.nombre }}</div>
+                      <div class="col-sub">{{ etiqueta(r.tipo) }}</div>
+                    </td>
+                    <td class="col-muted">
+                      {{ r.tiposUsuario.map((tipo) => tipo.nombre).join(', ') || 'Sin tipos asociados' }}
+                    </td>
+                    <td class="col-muted">{{ r.hito?.nombre || 'Sin hito' }}</td>
+                    <td><span :class="['pill', clasePill(r.prioridad)]">{{ etiqueta(r.prioridad) }}</span></td>
+                    <td v-if="puedeAccionar('requisitos-usuario')" class="col-actions" @click.stop>
+                      <AccionesElemento
+                        :puede-editar="puedeEditarTipo('requisitos-usuario')"
+                        :puede-eliminar="puedeEliminar('requisitos-usuario')"
+                        nombre="requisito de usuario"
+                        @editar="abrirEditar(r)"
+                        @eliminar="eliminarElemento(r)"
+                      />
                     </td>
                   </tr>
                 </tbody>
@@ -449,8 +736,8 @@ const tituloModal = computed(
                     <th>ID</th>
                     <th>Módulo</th>
                     <th>Descripción</th>
-                    <th>Requisitos</th>
-                    <th v-if="puedeEditar" class="text-right">Acciones</th>
+                    <th>Requisitos de software</th>
+                    <th v-if="puedeAccionar('modulos')" class="text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -464,9 +751,14 @@ const tituloModal = computed(
                     <td class="col-title">{{ m.nombre }}</td>
                     <td class="col-muted">{{ m.descripcion || '—' }}</td>
                     <td class="col-muted">{{ requisitos.filter((r) => r.modulo?.id === m.id).length }}</td>
-                    <td v-if="puedeEditar" class="col-actions" @click.stop>
-                      <button type="button" class="link-btn" @click="abrirEditar(m)">Editar</button>
-                      <button type="button" class="link-btn danger" @click="eliminarElemento(m)">Eliminar</button>
+                    <td v-if="puedeAccionar('modulos')" class="col-actions" @click.stop>
+                      <AccionesElemento
+                        :puede-editar="puedeEditarTipo('modulos')"
+                        :puede-eliminar="puedeEliminar('modulos')"
+                        nombre="módulo"
+                        @editar="abrirEditar(m)"
+                        @eliminar="eliminarElemento(m)"
+                      />
                     </td>
                   </tr>
                 </tbody>
@@ -475,7 +767,7 @@ const tituloModal = computed(
           </template>
 
           <!-- Casos de prueba -->
-          <template v-else>
+          <template v-else-if="pestana === 'casos-prueba'">
             <p v-if="casosFiltrados.length === 0" class="empty-box">
               {{ casosPrueba.length === 0 ? 'Aún no hay casos de prueba en este proyecto.' : 'Ningún caso de prueba coincide con el filtro.' }}
             </p>
@@ -485,9 +777,10 @@ const tituloModal = computed(
                   <tr>
                     <th>ID</th>
                     <th>Caso de prueba</th>
-                    <th>Requisito asociado</th>
+                    <th>Requisito de software asociado</th>
+                    <th>Tipos de usuario</th>
                     <th>Estado</th>
-                    <th v-if="puedeEditar" class="text-right">Acciones</th>
+                    <th v-if="puedeAccionar('casos-prueba')" class="text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -500,10 +793,108 @@ const tituloModal = computed(
                     <td class="col-code">{{ c.codigo }}</td>
                     <td class="col-title">{{ c.nombre }}</td>
                     <td class="col-muted">{{ c.requisito ? `${c.requisito.codigo} · ${c.requisito.nombre}` : 'Sin requisito' }}</td>
+                    <td class="col-muted">{{ c.tiposUsuario.map((tipo) => tipo.nombre).join(', ') || 'Sin tipos asociados' }}</td>
                     <td><span :class="['pill', clasePill(c.estado)]">{{ etiqueta(c.estado) }}</span></td>
-                    <td v-if="puedeEditar" class="col-actions" @click.stop>
-                      <button type="button" class="link-btn" @click="abrirEditar(c)">Editar</button>
-                      <button type="button" class="link-btn danger" @click="eliminarElemento(c)">Eliminar</button>
+                    <td v-if="puedeAccionar('casos-prueba')" class="col-actions" @click.stop>
+                      <AccionesElemento
+                        :puede-editar="puedeEditarTipo('casos-prueba')"
+                        :puede-eliminar="puedeEliminar('casos-prueba')"
+                        nombre="caso de prueba"
+                        @editar="abrirEditar(c)"
+                        @eliminar="eliminarElemento(c)"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+
+          <!-- Hitos -->
+          <template v-else-if="pestana === 'hitos'">
+            <p v-if="hitosFiltrados.length === 0" class="empty-box">
+              {{ hitos.length === 0 ? 'Aún no hay hitos en este proyecto.' : 'Ningún hito coincide con el filtro.' }}
+            </p>
+            <div v-else class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Hito</th>
+                    <th>Inicio</th>
+                    <th>Fin</th>
+                    <th>Estado</th>
+                    <th v-if="puedeAccionar('hitos')" class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="h in hitosFiltrados"
+                    :key="h.id"
+                    :class="{ selected: h.id === seleccionadoId }"
+                    @click="seleccionadoId = h.id"
+                  >
+                    <td class="col-code">{{ h.codigo }}</td>
+                    <td>
+                      <div class="col-title">{{ h.nombre }}</div>
+                      <div class="col-sub">{{ h.descripcion || 'Sin descripción' }}</div>
+                    </td>
+                    <td class="col-muted">{{ h.fechaInicio }}</td>
+                    <td class="col-muted">{{ h.fechaFin }}</td>
+                    <td><span :class="['pill', clasePill(h.estado.toUpperCase())]">{{ etiqueta(h.estado.toUpperCase()) }}</span></td>
+                    <td v-if="puedeAccionar('hitos')" class="col-actions" @click.stop>
+                      <AccionesElemento
+                        :puede-editar="puedeEditarTipo('hitos')"
+                        :puede-eliminar="puedeEliminar('hitos')"
+                        nombre="hito"
+                        @editar="abrirEditar(h)"
+                        @eliminar="eliminarElemento(h)"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+
+          <!-- Tipos de usuario -->
+          <template v-else>
+            <p v-if="tiposUsuarioFiltrados.length === 0" class="empty-box">
+              {{ tiposUsuario.length === 0 ? 'Aún no hay tipos de usuario en este proyecto.' : 'Ningún tipo coincide con el filtro.' }}
+            </p>
+            <div v-else class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Tipo de usuario</th>
+                    <th>Cantidad</th>
+                    <th>Muestra de usuarios</th>
+                    <th v-if="puedeAccionar('tipos-usuario')" class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="tipo in tiposUsuarioFiltrados"
+                    :key="tipo.id"
+                    :class="{ selected: tipo.id === seleccionadoId }"
+                    @click="seleccionadoId = tipo.id"
+                  >
+                    <td class="col-code">{{ tipo.codigo }}</td>
+                    <td>
+                      <div class="col-title">{{ tipo.nombre }}</div>
+                      <div class="col-sub">{{ tipo.descripcion || 'Sin descripción' }}</div>
+                    </td>
+                    <td class="col-muted">{{ tipo.cantidad }}</td>
+                    <td class="col-muted">{{ tipo.muestraUsuarios || '—' }}</td>
+                    <td v-if="puedeAccionar('tipos-usuario')" class="col-actions" @click.stop>
+                      <AccionesElemento
+                        :puede-editar="puedeEditarTipo('tipos-usuario')"
+                        :puede-eliminar="puedeEliminar('tipos-usuario')"
+                        nombre="tipo de usuario"
+                        @editar="abrirEditar(tipo)"
+                        @eliminar="eliminarElemento(tipo)"
+                      />
                     </td>
                   </tr>
                 </tbody>
@@ -521,10 +912,18 @@ const tituloModal = computed(
           <template v-if="requisitoSel">
             <div class="side-header">
               <span class="code-chip">{{ requisitoSel.codigo }}</span>
-              <h3>Asociación del Elemento</h3>
+              <h3>Requisito de software</h3>
             </div>
-            <p class="side-text">{{ requisitoSel.nombre }}</p>
-            <p v-if="requisitoSel.descripcion" class="side-detail">{{ requisitoSel.descripcion }}</p>
+            <p class="side-text">
+              {{ requisitoSel.nombre }}
+            </p>
+            <p
+              v-if="requisitoSel.descripcion || requisitoSel.alarmas.length > 0"
+              class="side-detail element-description-alert"
+            >
+              <span>{{ requisitoSel.descripcion || 'Sin descripción' }}</span>
+              <IconoAlarmaElemento :alarmas="requisitoSel.alarmas" />
+            </p>
 
             <div class="side-block">
               <span class="side-label">Módulo vinculado</span>
@@ -535,7 +934,15 @@ const tituloModal = computed(
             </div>
 
             <div class="side-block">
-              <span class="side-label">Casos de prueba</span>
+              <span class="side-label">Hito vinculado</span>
+              <p v-if="requisitoSel.hito" class="side-item">
+                <strong>{{ requisitoSel.hito.codigo }}</strong> {{ requisitoSel.hito.nombre }}
+              </p>
+              <p v-else class="side-none">Sin hito asignado</p>
+            </div>
+
+            <div class="side-block">
+              <span class="side-label">Casos de prueba asociados</span>
               <p v-for="c in casosDelRequisito" :key="c.id" class="side-item">
                 <strong>{{ c.codigo }}</strong> {{ c.nombre }}
                 <span :class="['pill', clasePill(c.estado)]">{{ etiqueta(c.estado) }}</span>
@@ -543,8 +950,39 @@ const tituloModal = computed(
               <p v-if="casosDelRequisito.length === 0" class="side-none">Sin casos de prueba</p>
             </div>
 
-            <button v-if="puedeEditar" type="button" class="btn-secondary" @click="abrirEditar(requisitoSel)">
+            <button v-if="puedeEditarTipo('requisitos')" type="button" class="btn-secondary" @click="abrirEditar(requisitoSel)">
               Editar asociaciones
+            </button>
+          </template>
+
+          <!-- Requisito de usuario seleccionado -->
+          <template v-else-if="requisitoUsuarioSel">
+            <div class="side-header">
+              <span class="code-chip">{{ requisitoUsuarioSel.codigo }}</span>
+              <h3>Requisito de usuario</h3>
+            </div>
+            <p class="side-text">{{ requisitoUsuarioSel.nombre }}</p>
+            <p v-if="requisitoUsuarioSel.descripcion" class="side-detail">
+              {{ requisitoUsuarioSel.descripcion }}
+            </p>
+            <div class="side-block">
+              <span class="side-label">Hito vinculado</span>
+              <p v-if="requisitoUsuarioSel.hito" class="side-item">
+                <strong>{{ requisitoUsuarioSel.hito.codigo }}</strong> {{ requisitoUsuarioSel.hito.nombre }}
+              </p>
+              <p v-else class="side-none">Sin hito asignado</p>
+            </div>
+            <div class="side-block">
+              <span class="side-label">Tipos de usuario</span>
+              <p v-for="tipo in requisitoUsuarioSel.tiposUsuario" :key="tipo.id" class="side-item">
+                <strong>{{ tipo.codigo }}</strong> {{ tipo.nombre }}
+              </p>
+              <p v-if="requisitoUsuarioSel.tiposUsuario.length === 0" class="side-none">
+                Sin tipos de usuario asociados
+              </p>
+            </div>
+            <button v-if="puedeEditarTipo('requisitos-usuario')" type="button" class="btn-secondary" @click="abrirEditar(requisitoUsuarioSel)">
+              Editar requisito de usuario
             </button>
           </template>
 
@@ -558,14 +996,18 @@ const tituloModal = computed(
             <p v-if="moduloSel.descripcion" class="side-detail">{{ moduloSel.descripcion }}</p>
 
             <div class="side-block">
-              <span class="side-label">Requisitos del módulo</span>
+              <span class="side-label">Requisitos de software del módulo</span>
               <p v-for="r in requisitosDelModulo" :key="r.id" class="side-item">
                 <strong>{{ r.codigo }}</strong> {{ r.nombre }}
+                <span v-if="r.descripcion || r.alarmas.length > 0" class="side-related-description">
+                  {{ r.descripcion || 'Sin descripción' }}
+                  <IconoAlarmaElemento :alarmas="r.alarmas" />
+                </span>
               </p>
-              <p v-if="requisitosDelModulo.length === 0" class="side-none">Sin requisitos asociados</p>
+              <p v-if="requisitosDelModulo.length === 0" class="side-none">Sin requisitos de software asociados</p>
             </div>
 
-            <button v-if="puedeEditar" type="button" class="btn-secondary" @click="abrirEditar(moduloSel)">
+            <button v-if="puedeEditarTipo('modulos')" type="button" class="btn-secondary" @click="abrirEditar(moduloSel)">
               Editar módulo
             </button>
           </template>
@@ -586,11 +1028,22 @@ const tituloModal = computed(
             </div>
 
             <div class="side-block">
-              <span class="side-label">Requisito vinculado</span>
-              <p v-if="casoSel.requisito" class="side-item">
+              <span class="side-label">Requisito de software vinculado</span>
+              <p v-if="requisitoCompletoDelCaso" class="side-item">
+                <strong>{{ requisitoCompletoDelCaso.codigo }}</strong>
+                {{ requisitoCompletoDelCaso.nombre }}
+                <span
+                  v-if="requisitoCompletoDelCaso.descripcion || requisitoCompletoDelCaso.alarmas.length > 0"
+                  class="side-related-description"
+                >
+                  {{ requisitoCompletoDelCaso.descripcion || 'Sin descripción' }}
+                  <IconoAlarmaElemento :alarmas="requisitoCompletoDelCaso.alarmas" />
+                </span>
+              </p>
+              <p v-else-if="casoSel.requisito" class="side-item">
                 <strong>{{ casoSel.requisito.codigo }}</strong> {{ casoSel.requisito.nombre }}
               </p>
-              <p v-else class="side-none">Sin requisito asignado</p>
+              <p v-else class="side-none">Sin requisito de software asignado</p>
             </div>
 
             <div v-if="requisitoCompletoDelCaso" class="side-block">
@@ -599,11 +1052,79 @@ const tituloModal = computed(
                 <strong>{{ requisitoCompletoDelCaso.modulo.codigo }}</strong>
                 {{ requisitoCompletoDelCaso.modulo.nombre }}
               </p>
-              <p v-else class="side-none">El requisito no tiene módulo</p>
+              <p v-else class="side-none">El requisito de software no tiene módulo</p>
             </div>
 
-            <button v-if="puedeEditar" type="button" class="btn-secondary" @click="abrirEditar(casoSel)">
+            <button v-if="puedeEditarTipo('casos-prueba')" type="button" class="btn-secondary" @click="abrirEditar(casoSel)">
               Editar caso de prueba
+            </button>
+          </template>
+
+          <!-- Hito seleccionado -->
+          <template v-else-if="hitoSel">
+            <div class="side-header">
+              <span class="code-chip">{{ hitoSel.codigo }}</span>
+              <h3>Hito del proyecto</h3>
+            </div>
+            <p class="side-text">{{ hitoSel.nombre }}</p>
+            <p v-if="hitoSel.descripcion" class="side-detail">{{ hitoSel.descripcion }}</p>
+            <div class="side-block">
+              <span class="side-label">Periodo</span>
+              <p class="side-item">{{ hitoSel.fechaInicio }} – {{ hitoSel.fechaFin }}</p>
+              <span :class="['pill', clasePill(hitoSel.estado.toUpperCase())]">
+                {{ etiqueta(hitoSel.estado.toUpperCase()) }}
+              </span>
+            </div>
+            <div class="side-block">
+              <span v-if="requisitosDelHito.length" class="side-label">
+                Requisitos de software asociados
+              </span>
+              <p v-for="r in requisitosDelHito" :key="r.id" class="side-item">
+                <strong>{{ r.codigo }}</strong> {{ r.nombre }}
+              </p>
+              <span v-if="requisitosUsuarioDelHito.length" class="side-label">
+                Requisitos de usuario asociados
+              </span>
+              <p v-for="r in requisitosUsuarioDelHito" :key="r.id" class="side-item">
+                <strong>{{ r.codigo }}</strong> {{ r.nombre }}
+              </p>
+              <p v-if="!requisitosDelHito.length && !requisitosUsuarioDelHito.length" class="side-none">
+                Sin requisitos asociados al hito
+              </p>
+            </div>
+            <button v-if="puedeEditarTipo('hitos')" type="button" class="btn-secondary" @click="abrirEditar(hitoSel)">
+              Editar hito
+            </button>
+          </template>
+
+          <!-- Tipo de usuario seleccionado -->
+          <template v-else-if="tipoUsuarioSel">
+            <div class="side-header">
+              <span class="code-chip">{{ tipoUsuarioSel.codigo }}</span>
+              <h3>Tipo de usuario</h3>
+            </div>
+            <p class="side-text">{{ tipoUsuarioSel.nombre }}</p>
+            <p v-if="tipoUsuarioSel.descripcion" class="side-detail">{{ tipoUsuarioSel.descripcion }}</p>
+            <div class="side-block">
+              <span class="side-label">Cantidad</span>
+              <p class="side-item">{{ tipoUsuarioSel.cantidad }}</p>
+            </div>
+            <div class="side-block">
+              <span class="side-label">Muestra de usuarios</span>
+              <p v-if="tipoUsuarioSel.muestraUsuarios" class="side-item">{{ tipoUsuarioSel.muestraUsuarios }}</p>
+              <p v-else class="side-none">Sin muestra definida</p>
+            </div>
+            <div class="side-block">
+              <span class="side-label">Requisitos de usuario asociados</span>
+              <p v-for="r in requisitosUsuarioDelTipo" :key="r.id" class="side-item">
+                <strong>{{ r.codigo }}</strong> {{ r.nombre }}
+              </p>
+              <p v-if="!requisitosUsuarioDelTipo.length" class="side-none">
+                Sin requisitos de usuario asociados
+              </p>
+            </div>
+            <button v-if="puedeEditarTipo('tipos-usuario')" type="button" class="btn-secondary" @click="abrirEditar(tipoUsuarioSel)">
+              Editar tipo de usuario
             </button>
           </template>
         </aside>
@@ -614,25 +1135,25 @@ const tituloModal = computed(
       <div class="modal-card">
         <h3 class="modal-title">{{ tituloModal }}</h3>
         <form class="form" @submit.prevent="guardarElemento">
-          <div class="field-group">
+          <div v-if="campoEditable('nombre')" class="field-group">
             <label for="el-nombre">Nombre</label>
-            <input id="el-nombre" v-model="form.nombre" type="text" maxlength="200" required />
+            <input id="el-nombre" v-model="form.nombre" type="text" maxlength="150" required />
           </div>
-          <div class="field-group">
+          <div v-if="campoEditable('descripcion')" class="field-group">
             <label for="el-desc">Descripción</label>
             <textarea id="el-desc" v-model="form.descripcion" rows="3" />
           </div>
 
           <template v-if="pestana === 'requisitos'">
             <div class="field-row">
-              <div class="field-group">
-                <label for="el-tipo">Tipo</label>
+              <div v-if="campoEditable('tipo')" class="field-group">
+                <label for="el-tipo">Tipo de requisito de software</label>
                 <select id="el-tipo" v-model="form.tipo">
                   <option value="FUNCIONAL">Funcional</option>
                   <option value="NO_FUNCIONAL">No funcional</option>
                 </select>
               </div>
-              <div class="field-group">
+              <div v-if="campoEditable('prioridad')" class="field-group">
                 <label for="el-prioridad">Prioridad</label>
                 <select id="el-prioridad" v-model="form.prioridad">
                   <option value="ALTA">Alta</option>
@@ -642,15 +1163,17 @@ const tituloModal = computed(
               </div>
             </div>
             <div class="field-row">
-              <div class="field-group">
+              <div v-if="campoEditable('estado')" class="field-group">
                 <label for="el-estado">Estado</label>
                 <select id="el-estado" v-model="form.estado">
                   <option value="BORRADOR">Borrador</option>
                   <option value="EN_REVISION">En revisión</option>
                   <option value="APROBADO">Aprobado</option>
+                  <option value="EN_PROGRESO">En progreso</option>
+                  <option value="COMPLETADO">Completado</option>
                 </select>
               </div>
-              <div class="field-group">
+              <div v-if="campoEditable('idModulo')" class="field-group">
                 <label for="el-modulo">Módulo asociado</label>
                 <select id="el-modulo" v-model="form.idModulo">
                   <option value="">Sin módulo</option>
@@ -660,12 +1183,92 @@ const tituloModal = computed(
                 </select>
               </div>
             </div>
+            <div v-if="campoEditable('idHito')" class="field-group">
+              <label for="el-hito">Hito asociado</label>
+              <select id="el-hito" v-model="form.idHito">
+                <option value="">Sin hito</option>
+                <option v-for="h in hitos" :key="h.id" :value="h.id">
+                  {{ h.codigo }} · {{ h.nombre }}
+                </option>
+              </select>
+            </div>
+          </template>
+
+          <template v-if="pestana === 'requisitos-usuario'">
+            <div class="field-row">
+              <div class="field-group">
+                <label for="el-req-usuario-tipo">Tipo de requisito de usuario</label>
+                <select id="el-req-usuario-tipo" v-model="form.tipo">
+                  <option value="FUNCIONAL">Funcional</option>
+                  <option value="NO_FUNCIONAL">No funcional</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="el-req-usuario-prioridad">Prioridad</label>
+                <select id="el-req-usuario-prioridad" v-model="form.prioridad">
+                  <option value="ALTA">Alta</option>
+                  <option value="MEDIA">Media</option>
+                  <option value="BAJA">Baja</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="el-req-usuario-estado">Estado</label>
+                <select id="el-req-usuario-estado" v-model="form.estado">
+                  <option value="BORRADOR">Borrador</option>
+                  <option value="EN_REVISION">En revisión</option>
+                  <option value="APROBADO">Aprobado</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="el-req-usuario-fuente">Fuente</label>
+                <input id="el-req-usuario-fuente" v-model="form.fuente" type="text" maxlength="100" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="el-req-usuario-costo">Costo</label>
+                <input id="el-req-usuario-costo" v-model.number="form.costo" type="number" min="0" step="1" />
+              </div>
+              <div class="field-group">
+                <label for="el-req-usuario-estabilidad">Estabilidad</label>
+                <input id="el-req-usuario-estabilidad" v-model="form.estabilidad" type="text" maxlength="50" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="el-req-usuario-hito">Hito asociado</label>
+              <select id="el-req-usuario-hito" v-model="form.idHito">
+                <option value="">Sin hito</option>
+                <option v-for="h in hitos" :key="h.id" :value="h.id">
+                  {{ h.codigo }} · {{ h.nombre }}
+                </option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="el-req-usuario-tipos">Tipos de usuario asociados</label>
+              <select id="el-req-usuario-tipos" v-model="form.idTiposUsuario" multiple size="4">
+                <option v-for="tipo in tiposUsuario" :key="tipo.id" :value="tipo.id">
+                  {{ tipo.codigo }} · {{ tipo.nombre }}
+                </option>
+              </select>
+            </div>
           </template>
 
           <template v-if="pestana === 'casos-prueba'">
             <div class="field-group">
               <label for="el-resultado">Resultado esperado</label>
               <textarea id="el-resultado" v-model="form.resultadoEsperado" rows="2" />
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="el-resultado-aceptable">Resultado aceptable</label>
+                <input id="el-resultado-aceptable" v-model="form.resultadoAceptable" type="text" />
+              </div>
+              <div class="field-group">
+                <label for="el-resultado-optimo">Resultado óptimo</label>
+                <input id="el-resultado-optimo" v-model="form.resultadoOptimo" type="text" />
+              </div>
             </div>
             <div class="field-row">
               <div class="field-group">
@@ -677,14 +1280,50 @@ const tituloModal = computed(
                 </select>
               </div>
               <div class="field-group">
-                <label for="el-requisito">Requisito asociado</label>
+                <label for="el-requisito">Requisito de software asociado</label>
                 <select id="el-requisito" v-model="form.idRequisito">
-                  <option value="">Sin requisito</option>
+                  <option value="">Sin requisito de software</option>
                   <option v-for="r in requisitos" :key="r.id" :value="r.id">
                     {{ r.codigo }} · {{ r.nombre }}
                   </option>
                 </select>
               </div>
+            </div>
+            <div class="field-group">
+              <label for="el-tipos-usuario-caso">Tipos de usuario asociados</label>
+              <select id="el-tipos-usuario-caso" v-model="form.idTiposUsuarioCaso" multiple size="4">
+                <option v-for="tipo in tiposUsuario" :key="tipo.id" :value="tipo.id">
+                  {{ tipo.codigo }} · {{ tipo.nombre }}
+                </option>
+              </select>
+            </div>
+          </template>
+
+          <template v-if="pestana === 'hitos'">
+            <div class="field-row">
+              <div class="field-group">
+                <label for="el-hito-inicio">Fecha de inicio</label>
+                <input id="el-hito-inicio" v-model="form.fechaInicio" type="date" required />
+              </div>
+              <div class="field-group">
+                <label for="el-hito-fin">Fecha de fin</label>
+                <input id="el-hito-fin" v-model="form.fechaFin" type="date" required />
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="el-hito-estado">Estado</label>
+              <input id="el-hito-estado" v-model="form.estadoHito" type="text" maxlength="50" required />
+            </div>
+          </template>
+
+          <template v-if="pestana === 'tipos-usuario'">
+            <div class="field-group">
+              <label for="el-tipo-usuario-cantidad">Cantidad</label>
+              <input id="el-tipo-usuario-cantidad" v-model.number="form.cantidadTipoUsuario" type="number" min="0" step="1" required />
+            </div>
+            <div class="field-group">
+              <label for="el-tipo-usuario-muestra">Muestra de usuarios</label>
+              <textarea id="el-tipo-usuario-muestra" v-model="form.muestraUsuarios" rows="3" />
             </div>
           </template>
 
@@ -985,27 +1624,23 @@ const tituloModal = computed(
   color: #64748b;
 }
 
+.element-description-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.side-related-description {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
 .col-actions {
   text-align: right;
   white-space: nowrap;
-}
-
-.link-btn {
-  border: 0;
-  background: transparent;
-  color: #0d9488;
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 4px 6px;
-}
-
-.link-btn:hover {
-  text-decoration: underline;
-}
-
-.link-btn.danger {
-  color: #dc2626;
 }
 
 .pill {
